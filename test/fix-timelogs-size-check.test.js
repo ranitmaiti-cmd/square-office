@@ -134,7 +134,8 @@ const run = (sb, expr) => vm.runInContext(expr, sb);
       renderTeamLeaveBank: 'ad6068dfd80dd23f', saveTimeLog: 'ba7c5aa53a2cacab', upsertTimeLog: '102da40ec007d818', saveLog: '463b27f61aa2dd8c',
       saveData: 'f73f8f42dead231c', approveWfhRequest: '44df6c6f41a82c38', rejectWfhRequest: '7f05f828308654fb', cancelWfhRequest: 'a60a8ca0e4664672',
       saveWfhDoc: '7279e927735af728', requestWfh: '08d40a1709483ae4',
-      renderDashboard: '6173f69dedb35653', renderStudioHealth: 'bb3a7bed20cc47cc', renderIndividualInsight: '2da9c2b42b9243a4',
+      // V40: renderStudioHealth deliberately changed (self-reported label); pin updated to the V40 hash.
+      renderDashboard: '6173f69dedb35653', renderStudioHealth: 'd8567a26d86aca70', renderIndividualInsight: '2da9c2b42b9243a4',
       loadAllTimeBudgetLogs: '7b634db9e19b9c28', dedupeSessionLogs: '0d6be086e0616b7e', runTimeReport: 'c63dff5849ff3c58',
     };
     for (const [n, h] of Object.entries(PINS)) check(`${n}() unchanged (pinned)`, crypto.createHash('sha256').update(extractFunction(fullScript, n)).digest('hex').slice(0, 16) === h);

@@ -1,8 +1,8 @@
-// V38 fixture: Discrepancy Log (Version A) -- log + approval workflow only.
-//
-// Central claim: approving/rejecting/cancelling a discrepancy records the
-// decision on the discrepancy doc and writes NOTHING else (no timeLog, leave,
-// user, squareDB write). Proven by running the real functions against a mock
+// V38 + V40 fixture: Discrepancy Log workflow (raise / cancel / review / render /
+// escaping / wiring). Version B's hour-crediting gates live in
+// test/feat-discrepancy-hours.test.js; here every status-only path uses the
+// notes-only type "Correction", and the claim is that nothing but the
+// discrepancies collection is written (no timeLog, leave, user, squareDB write). Proven by running the real functions against a mock
 // Firestore that records every write. Isolation of pay / leave / attendance /
 // timelog code is proven with PINNED source hashes (durable: they stay true
 // after merge, unlike a diff against main). Pins were computed from main at
@@ -36,44 +36,73 @@ function extractFunction(source, name) {
   return source.slice(st, i + 1);
 }
 
-const FUNCS = ['saveDiscrepancyDoc', 'refreshDiscrepanciesFromServer', 'fetchDiscrepancyFresh', 'raiseDiscrepancy', 'cancelDiscrepancy',
+const FUNCS = ['discCreditLogId', 'discParseHoursToMins', 'discMinsToHHMM', 'discFmtMins', 'discNextWorkingDay', 'discWithinWindow', 'discEvaluateCredit', 'discFetchDayLogs', 'discFetchMonthCredits', 'discBuildCreditLog', 'discCommit', 'discSyncMemory', 'reverseDiscrepancy', 'discFillApprovalInfo', 'discHandleReverse', 'saveDiscrepancyDoc', 'refreshDiscrepanciesFromServer', 'fetchDiscrepancyFresh', 'raiseDiscrepancy', 'cancelDiscrepancy',
   'reviewDiscrepancy', 'discEsc', 'discCard', 'discHandleCancel', 'discHandleReview', 'discFillProjects', 'discUpdateRaiseBtn', 'renderDiscrepancies'];
 
 // Mock Firestore: `server` holds the discrepancies collection; EVERY write is
 // recorded as {collection, id, op}. `failReads` simulates an offline server.
-function makeSandbox({ user, server = {}, memory = [], dom = null, failReads = false, prompts = [], confirmAns = true, projects = [{ id: 'p1', name: 'Villa <X>' }] }) {
+function makeSandbox({ user, server = {}, tl = {}, memory = [], dom = null, failReads = false, prompts = [], confirmAns = true, projects = [{ id: 'p1', name: 'Villa <X>' }], holidays = [], failCommit = false }) {
   const writes = [];
+  const stores = { discrepancies: server, timeLogs: tl };
+  const apply = (c, id, op, data) => {
+    const st = stores[c]; if (!st) return;
+    if (op === 'set') st[id] = { ...(st[id] || {}), ...data }; else if (op === 'delete') delete st[id];
+  };
   const sb = {
     currentUser: user,
     discrepancies: memory,
     projectsData: projects,
-    DISC_TYPES: ['Missed log', 'Extra time', 'Correction', 'Other'],
+    holidays,
+    PHASES: ['Schematic Design', 'Final Design'],
+   
     console: { log() {}, error() {} },
     alert: () => {},
     confirm: () => confirmAns,
     prompt: () => (prompts.length ? prompts.shift() : ''),
     genId: () => 'd' + Math.random().toString(36).slice(2, 8),
     db: {
-      collection(c) {
+      batch() {
+        const ops = [];
         return {
+          set(ref, data) { ops.push({ c: ref.c, id: ref.id, op: 'set', data }); },
+          delete(ref) { ops.push({ c: ref.c, id: ref.id, op: 'delete' }); },
+          async commit() { if (failCommit) throw new Error('commit failed'); ops.forEach((o) => { writes.push({ c: o.c, id: o.id, op: o.op, batch: true }); apply(o.c, o.id, o.op, o.data); }); },
+        };
+      },
+      collection(c) {
+        const q = (filters) => ({
+          where(f, op, v) { return q(filters.concat([[f, v]])); },
+          async get() {
+            if (failReads) throw new Error('offline');
+            const ids = Object.keys(stores[c] || {}).filter((k) => filters.every(([f, v]) => stores[c][k][f] === v));
+            return { forEach(cb) { ids.forEach((k) => cb({ id: k, data: () => stores[c][k] })); } };
+          },
+        });
+        return {
+          c,
           doc(id) {
+            if (id === undefined || id === null) throw new Error('doc(undefined)');
             return {
-              async set(data) { writes.push({ c, id, op: 'set' }); if (c === 'discrepancies') server[id] = { ...(server[id] || {}), ...data }; },
+              c, id,
+              async set(data) { writes.push({ c, id, op: 'set' }); apply(c, id, 'set', data); },
               async update() { writes.push({ c, id, op: 'update' }); },
-              async delete() { writes.push({ c, id, op: 'delete' }); },
-              async get() { if (failReads) throw new Error('offline'); const v = server[id]; return { exists: !!v, id, data: () => v }; },
+              async delete() { writes.push({ c, id, op: 'delete' }); apply(c, id, 'delete'); },
+              async get() { if (failReads) throw new Error('offline'); const v = (stores[c] || {})[id]; return { exists: !!v, id, data: () => v }; },
             };
           },
-          async get() { if (failReads) throw new Error('offline'); return { forEach(cb) { Object.keys(server).forEach((k) => cb({ id: k, data: () => server[k] })); } }; },
+          where(f, op, v) { return q([[f, v]]); },
+          async get() { if (failReads) throw new Error('offline'); return { forEach(cb) { Object.keys(stores[c] || {}).forEach((k) => cb({ id: k, data: () => stores[c][k] })); } }; },
         };
       },
     },
     document: dom,
   };
   vm.createContext(sb);
-  vm.runInContext('let discrepancies = globalThis.discrepancies; let currentUser = globalThis.currentUser;', sb);
+  for (const n of ['DISC_TYPES', 'DISC_CREDIT_TYPES', 'DISC_MAX_DAY_MINS', 'DISC_MONTHLY_CAP_MINS']) vm.runInContext(fullScript.match(new RegExp('^const ' + n + ' = [^\\n]*;', 'm'))[0], sb);
+  vm.runInContext('let discrepancies = globalThis.discrepancies; let currentUser = globalThis.currentUser; let projectsData = globalThis.projectsData; let holidays = globalThis.holidays;', sb);
+  for (const n of ['hhmm', 'toLocalDateStr', 'addDaysToDateStr', 'isClosedDayStr']) vm.runInContext(extractFunction(fullScript, n), sb);
   for (const n of FUNCS) vm.runInContext(extractFunction(fullScript, n), sb);
-  return { sb, writes, server };
+  return { sb, writes, server, tl };
 }
 const run = (sb, expr) => vm.runInContext(expr, sb);
 
@@ -86,8 +115,8 @@ function fakeDom(values = {}) {
 const ALICE = { id: 'a1', name: 'Alice', isAdmin: false };
 const BOB = { id: 'b1', name: 'Bob', isAdmin: false };
 const HR = { id: 'hr', name: 'HR Admin', isAdmin: true };
-const input = (o) => ({ date: '2026-11-20', type: 'Missed log', project: 'Villa', hours: '2h', description: 'Forgot to log site visit', ...o });
-const pendingDoc = (o) => ({ id: 'q1', userId: 'a1', userName: 'Alice', date: '2026-11-20', type: 'Missed log', project: 'Villa', hours: '2h', description: 'x', status: 'pending', raisedAt: '2026-11-21T00:00:00.000Z', reviewedBy: null, reviewedAt: null, reviewNote: '', ...o });
+const input = (o) => ({ date: '2026-11-20', type: 'Correction', project: 'Villa', hours: '2h', description: 'Forgot to log site visit', ...o });
+const pendingDoc = (o) => ({ id: 'q1', userId: 'a1', userName: 'Alice', date: '2026-11-20', type: 'Correction', project: 'Villa', hours: '2h', description: 'x', status: 'pending', raisedAt: '2026-11-21T00:00:00.000Z', reviewedBy: null, reviewedAt: null, reviewNote: '', ...o });
 
 (async () => {
   console.log('=== 1. Raise: required fields enforced, doc shape ===');
@@ -103,7 +132,7 @@ const pendingDoc = (o) => ({ id: 'q1', userId: 'a1', userName: 'Alice', date: '2
     check('type outside the 4 allowed -> refused', !r.ok && t.writes.length === 0);
     for (const ty of ['Missed log', 'Extra time', 'Correction', 'Other']) {
       const x = makeSandbox({ user: ALICE });
-      const rr = await run(x.sb, `raiseDiscrepancy(${JSON.stringify(input({ type: ty }))})`);
+      const rr = await run(x.sb, `raiseDiscrepancy(${JSON.stringify(input({ type: ty, startTime: '09:00' }))})`);
       check(`type "${ty}" accepted`, rr.ok);
     }
     t = makeSandbox({ user: ALICE });
@@ -111,7 +140,7 @@ const pendingDoc = (o) => ({ id: 'q1', userId: 'a1', userName: 'Alice', date: '2
     const d = t.server[r.doc.id];
     check('valid raise -> ok, one write, only to discrepancies', r.ok && t.writes.length === 1 && t.writes[0].c === 'discrepancies' && t.writes[0].op === 'set');
     check('doc has exactly the specified fields',
-      JSON.stringify(Object.keys(d).sort()) === JSON.stringify(['date', 'description', 'hours', 'id', 'project', 'raisedAt', 'reviewNote', 'reviewedAt', 'reviewedBy', 'status', 'type', 'userId', 'userName']));
+      JSON.stringify(Object.keys(d).sort()) === JSON.stringify(['date', 'description', 'hours', 'id', 'phase', 'project', 'projectId', 'raisedAt', 'reviewNote', 'reviewedAt', 'reviewedBy', 'startTime', 'status', 'type', 'userId', 'userName']));
     check('status pending, requester id/name stamped, description trimmed, blank project -> "N/A"', d.status === 'pending' && d.userId === 'a1' && d.userName === 'Alice' && d.description === 'Late site visit' && d.project === 'N/A');
     check('reviewedBy / reviewedAt null, reviewNote empty at creation', d.reviewedBy === null && d.reviewedAt === null && d.reviewNote === '');
     check('in-memory list gets the new doc', t.sb.discrepancies.length === 1);
@@ -168,7 +197,7 @@ const pendingDoc = (o) => ({ id: 'q1', userId: 'a1', userName: 'Alice', date: '2
     let t = makeSandbox({ user: ALICE, server: { q1: pendingDoc() }, memory: [pendingDoc()] });
     let r = await run(t.sb, `cancelDiscrepancy('q1')`);
     check('requester cancels own pending -> cancelled, doc kept with original fields', r.ok && t.server.q1.status === 'cancelled' && t.server.q1.description === 'x' && t.server.q1.userId === 'a1');
-    check('cancel wrote exactly one doc (op set, discrepancies) -- no delete', t.writes.length === 1 && t.writes[0].c === 'discrepancies' && t.writes[0].op === 'set');
+    check('cancel = ONE atomic batch: the discrepancy set + an idempotent delete of ONLY discrepancy-q1', t.writes.length === 2 && t.writes.every((w) => w.batch) && t.writes.some((w) => w.c === 'discrepancies' && w.id === 'q1' && w.op === 'set') && t.writes.some((w) => w.c === 'timeLogs' && w.id === 'discrepancy-q1' && w.op === 'delete'));
     check('in-memory copy updated to cancelled', t.sb.discrepancies[0].status === 'cancelled');
 
     t = makeSandbox({ user: BOB, server: { q1: pendingDoc() }, memory: [pendingDoc()] });
@@ -189,27 +218,27 @@ const pendingDoc = (o) => ({ id: 'q1', userId: 'a1', userName: 'Alice', date: '2
     check('a cancelled discrepancy leaves the pending set (and cannot be reviewed)', t.sb.discrepancies.filter((d) => d.status === 'pending').length === 0 && !r2.ok);
   }
 
-  console.log('\n=== 5. Cancel / approve / reject free nothing and write NO time, leave or pay data ===');
+  console.log('\n=== 5. Writes are confined: discrepancies + (only) the deterministic credit id; never leave / pay / users ===');
   {
     const ops = [
-      ['approve', HR, `reviewDiscrepancy('q1','approved','')`],
-      ['reject', HR, `reviewDiscrepancy('q1','rejected','n')`],
-      ['cancel', ALICE, `cancelDiscrepancy('q1')`],
-      ['raise', ALICE, `raiseDiscrepancy(${JSON.stringify(input({ type: 'Extra time', hours: '5' }))})`],
+      ['approve (Correction)', HR, `reviewDiscrepancy('q1','approved','')`, false],
+      ['reject', HR, `reviewDiscrepancy('q1','rejected','n')`, true],
+      ['cancel', ALICE, `cancelDiscrepancy('q1')`, true],
+      ['raise (Extra time)', ALICE, `raiseDiscrepancy(${JSON.stringify(input({ type: 'Extra time', hours: '5', startTime: '09:00' }))})`, false],
     ];
-    for (const [name, user, expr] of ops) {
+    for (const [name, user, expr, mayDelete] of ops) {
       const t = makeSandbox({ user, server: { q1: pendingDoc() }, memory: [pendingDoc()] });
-      // Sentinels: if any function touched these globals the test would see it.
-      t.sb.timeLogs = []; t.sb.leaveRequests = []; t.sb.users = [{ id: 'a1', medLeft: 12, casLeft: 5 }]; t.sb.wfhRequests = [];
-      const before = JSON.stringify([t.sb.timeLogs, t.sb.leaveRequests, t.sb.users, t.sb.wfhRequests]);
+      t.sb.leaveRequests = []; t.sb.users = [{ id: 'a1', medLeft: 12, casLeft: 5 }]; t.sb.wfhRequests = []; t.sb.timeLogs = [];
+      const before = JSON.stringify([t.sb.leaveRequests, t.sb.users, t.sb.wfhRequests, t.sb.timeLogs]);
       await run(t.sb, expr);
-      check(`${name}: every write went to the "discrepancies" collection only`, t.writes.length >= 1 && t.writes.every((w) => w.c === 'discrepancies' && w.op === 'set'));
-      check(`${name}: no timeLogs / leave / users / wfh state changed in memory`, JSON.stringify([t.sb.timeLogs, t.sb.leaveRequests, t.sb.users, t.sb.wfhRequests]) === before);
+      check(`${name}: every write is a discrepancies set, or (reject/cancel only) a delete of discrepancy-q1`, t.writes.length >= 1 && t.writes.every((w) => (w.c === 'discrepancies' && w.op === 'set') || (mayDelete && w.c === 'timeLogs' && w.op === 'delete' && w.id === 'discrepancy-q1')));
+      check(`${name}: leave / users / wfh / in-memory timeLogs untouched`, JSON.stringify([t.sb.leaveRequests, t.sb.users, t.sb.wfhRequests, t.sb.timeLogs]) === before);
     }
     const code = FUNCS.map((n) => extractFunction(fullScript, n)).join('\n').replace(/\/\/.*$/gm, '');
-    check('discrepancy code references no timeLog / leave / pay / attendance / deduction identifiers',
-      !/timeLogs|saveTimeLog|upsertTimeLog|leaveRequests|saveLeaveRequest|medLeft|casLeft|runAttendanceAutoDeduction|leaveBank|saveUser|saveData|autoSave|wfhRequests/.test(code));
-    check('only collection ever named by discrepancy code is "discrepancies"', [...code.matchAll(/collection\(\s*['"]([^'"]+)['"]/g)].every((m) => m[1] === 'discrepancies'));
+    check('discrepancy code references no leave / pay / attendance / deduction / generic-save identifiers',
+      !/leaveRequests|saveLeaveRequest|medLeft|casLeft|runAttendanceAutoDeduction|leaveBank|saveUser|saveData|autoSave|wfhRequests|saveTimeLog|upsertTimeLog/.test(code));
+    check('it never touches the in-memory timeLogs array (only the timeLogs COLLECTION by deterministic id / fresh query)', !/(?<![\'"])\btimeLogs\b(?![\'"])/.test(code));
+    check('only collections ever named: discrepancies and timeLogs', [...code.matchAll(/collection\(\s*['"]([^'"]+)['"]/g)].every((m) => m[1] === 'discrepancies' || m[1] === 'timeLogs'));
   }
 
   console.log('\n=== 6. HTML-escaping of every free-text field ===');
@@ -261,7 +290,7 @@ const pendingDoc = (o) => ({ id: 'q1', userId: 'a1', userName: 'Alice', date: '2
     const domF = fakeDom();
     const tf = makeSandbox({ user: ALICE, server: {}, memory: [pendingDoc({ id: 'keep' })], dom: domF, failReads: true });
     await run(tf.sb, 'renderDiscrepancies()');
-    check('failed server read keeps the in-memory list (never blanks)', tf.sb.discrepancies.length === 1 && domF.getElementById('discMyList').innerHTML.includes('Missed log'));
+    check('failed server read keeps the in-memory list (never blanks)', tf.sb.discrepancies.length === 1 && domF.getElementById('discMyList').innerHTML.includes('Correction'));
 
     // Reject flow: prompt gives the optional note; Cancel on the prompt aborts.
     let tr = makeSandbox({ user: HR, server: { q1: pendingDoc() }, memory: [pendingDoc()], dom: fakeDom(), prompts: [null] });

@@ -771,7 +771,7 @@ textarea.form-control{min-height:70px;resize:vertical;}
         <div class="section-header">
           <h2 class="page-title" style="margin:0;">📝 Discrepancy Log</h2>
         </div>
-        <div style="font-size:12px;color:#8A7E74;margin-bottom:12px;">For anything not captured in OMS (missed log, extra time, corrections). HR reviews at month-end. Approval records the decision only &mdash; it does not change any time log or hours.</div>
+        <div style="font-size:12px;color:#8A7E74;margin-bottom:12px;">For anything not captured in OMS (missed log, extra time, corrections). HR reviews each one. An approved <b>Missed log</b> or <b>Extra time</b> adds those hours to your time log, shown as <i>self-reported</i> (needs the project, start time and hours; raise it the same day or the next working day; max 6h per month). <b>Correction</b> and <b>Other</b> are notes only &mdash; no hours are added.</div>
         <div style="background:#F7F4EF;padding:10px 12px;border-radius:8px;margin-bottom:16px;">
           <div style="font-size:11px;font-weight:700;color:#5C4F42;margin-bottom:6px;">Raise a discrepancy</div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
@@ -783,13 +783,15 @@ textarea.form-control{min-height:70px;resize:vertical;}
               <option value="Other">Other</option>
             </select>
             <select class="form-control" id="discProjectInput" style="max-width:240px;"><option value="N/A">N/A</option></select>
-            <input type="text" class="form-control" id="discHoursInput" maxlength="40" placeholder="Hours / duration" style="max-width:150px;">
+            <select class="form-control" id="discPhaseInput" style="max-width:200px;"><option value="">Phase (optional)</option></select>
+            <input type="time" class="form-control" id="discStartInput" title="Time the work started" style="max-width:120px;">
+            <input type="text" class="form-control" id="discHoursInput" maxlength="40" placeholder="Hours, e.g. 2 or 1h30" style="max-width:150px;">
           </div>
           <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;">
             <textarea class="form-control" id="discDescInput" maxlength="1000" rows="2" placeholder="Description (required)" style="flex:1;min-width:240px;"></textarea>
             <button type="button" class="btn btn-primary btn-sm" id="discRaiseBtn" disabled>Raise</button>
           </div>
-          <div style="font-size:11px;color:#8A7E74;margin-top:6px;">Date and description are required.</div>
+          <div style="font-size:11px;color:#8A7E74;margin-top:6px;">Date and description are required. For Missed log / Extra time also choose the project, start time and hours.</div>
         </div>
         <div style="font-weight:700;font-size:14px;margin-bottom:8px;color:#5C4F42;">My discrepancies</div>
         <div id="discMyList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:20px;"></div>
@@ -1637,7 +1639,7 @@ db.enablePersistence({ synchronizeTabs: true }).then(() => {
 // see checkForNewVersion(). Team leaves this tab open all day, so nothing
 // about a new deploy reaches an already-running tab unless something inside
 // it actively checks and acts.
-const APP_VERSION = '2026-12-18.1'; // V39: timeLogs size check = one REST aggregate count (not a 5,001-doc read per admin login); warn threshold 5,000 -> 15,000
+const APP_VERSION = '2026-12-18.2'; // V40: Discrepancy Log Version B -- approved Missed-log/Extra-time discrepancies credit hours (deterministic id, gated), labeled self-reported in reports
 
 // V14.3.20: FIX 5 -- the dashboard auto-refresh (every 30s) and its render
 // calls were logging unconditionally, flooding the console and burying every
@@ -4375,6 +4377,8 @@ function refreshAllTimeBudgetLogs(onReady) {
 function phaseLoggedMinsAllTime(projectId, phaseName) {
   return (allTimeBudgetLogs || timeLogs).filter(l => l.projectId === projectId && l.phase === phaseName).reduce((s, l) => s + l.durationMins, 0);
 }
+function projectSelfReportedMinsAllTime(projectId) { return selfReportedMins(allTimeBudgetLogs || timeLogs, l => l.projectId === projectId); }
+function phaseSelfReportedMinsAllTime(projectId, phaseName) { return selfReportedMins(allTimeBudgetLogs || timeLogs, l => l.projectId === projectId && l.phase === phaseName); }
 function projectLoggedMinsAllTime(projectId) {
   return (allTimeBudgetLogs || timeLogs).filter(l => l.projectId === projectId).reduce((s, l) => s + l.durationMins, 0);
 }
@@ -4411,6 +4415,16 @@ function projectLoggedMinsAllTime(projectId) {
 // never sorted by "worst overrun" -- sorting by severity is a ranking
 // wearing a table's clothing.
 // ═══════════════════════════════════════════════════════
+
+// V40: self-reported (approved Discrepancy Log) time is counted in every hours
+// total like any other logged time, but never invisibly: these helpers let each
+// report say how much of a number is self-reported. Pure.
+function selfReportedMins(logs, pred) {
+  return (logs || []).filter(l => l.source === 'discrepancy' && (!pred || pred(l))).reduce((s, l) => s + (l.durationMins || 0), 0);
+}
+function selfReportedNote(mins) {
+  return mins > 0 ? ` <span class="self-reported-tag" title="Hours added through an approved Discrepancy Log entry, not recorded by the timer" style="font-size:10px;font-weight:700;color:#8B6914;background:#FBF0DC;padding:1px 6px;border-radius:8px;white-space:nowrap;">incl. ${(mins / 60).toFixed(1)}h self-reported</span>` : '';
+}
 
 // Groups durationMins by projectId+phase from a raw timeLogs array.
 // Pure function: no Firestore access, no globals beyond its argument.
@@ -4516,7 +4530,7 @@ async function renderStudioHealth() {
       const actualMins = (byProjectPhase[proj.id] && byProjectPhase[proj.id][phaseName]) || 0;
       const actualHours = actualMins / 60;
       const pct = budgetHours > 0 ? Math.round((actualHours / budgetHours) * 100) : 0;
-      tableRows += `<tr><td>${phaseName}</td><td class="sh-num">${actualHours.toFixed(1)}h</td><td class="sh-num">${budgetHours}h</td><td class="sh-num">${pct}%</td></tr>`;
+      tableRows += `<tr><td>${phaseName}</td><td class="sh-num">${actualHours.toFixed(1)}h${selfReportedNote(selfReportedMins(logs, l => l.projectId === proj.id && l.phase === phaseName))}</td><td class="sh-num">${budgetHours}h</td><td class="sh-num">${pct}%</td></tr>`;
     });
   });
 
@@ -5101,6 +5115,8 @@ function renderIndividualInsightBody() {
     } else {
       workloadHTML = `<p>${(wl.currentMins / 60).toFixed(1)}h logged in the last ${shSelectedWindowDays} days, versus their own average of ${(wl.avgPriorMins / 60).toFixed(1)}h over the same length window.</p>`;
     }
+    const selfWinMins = selfReportedMins(logs, l => l.userId === shSelectedPersonId && l.productive && l.date >= wl.currentWindow.start && l.date < wl.currentWindow.end);
+    if (selfWinMins > 0) workloadHTML += `<p style="color:#8A7E74;">Of that, ${(selfWinMins / 60).toFixed(1)}h is self-reported (approved Discrepancy Log), not timer-recorded.</p>`;
     if (leaveDays > 0) workloadHTML += `<p style="color:#8A7E74;">${leaveDays} day${leaveDays > 1 ? 's' : ''} of approved leave in this period.</p>`;
     workloadHTML += renderWorkloadTrendSVG(computeWorkloadTrend(logs, shSelectedPersonId, SH_TREND_WEEKS, today));
 
@@ -5382,13 +5398,14 @@ function renderEmployeeReviewBody() {
       // actually the shape of the fact. No color-coding, no verdict --
       // see the CSS comment above .sh-fact-bar-wrap and the header
       // comments on renderFactBarHTML()/renderFractionDotsHTML().
+      const selfNote = selfReportedNote(selfReportedMins(logs, l => l.userId === u.id && l.productive && l.date >= facts.workload.currentWindow.start && l.date < facts.workload.currentWindow.end));
       let workloadPoints, workloadBar = '';
       if (facts.workload.insufficientHistory) {
-        workloadPoints = `${(facts.workload.currentMins / 60).toFixed(0)}h this quarter · <span class="sh-fact-dir">not enough prior history to compare</span>`;
+        workloadPoints = `${(facts.workload.currentMins / 60).toFixed(0)}h this quarter${selfNote} · <span class="sh-fact-dir">not enough prior history to compare</span>`;
       } else {
         const curH = facts.workload.currentMins / 60, avgH = facts.workload.avgPriorMins / 60;
         const dir = curH < avgH * 0.97 ? '↓ below own norm' : curH > avgH * 1.03 ? '↑ above own norm' : '→ in line with own norm';
-        workloadPoints = `${curH.toFixed(0)}h this quarter · own avg ${avgH.toFixed(0)}h · <span class="sh-fact-dir">${dir}</span>`;
+        workloadPoints = `${curH.toFixed(0)}h this quarter${selfNote} · own avg ${avgH.toFixed(0)}h · <span class="sh-fact-dir">${dir}</span>`;
         workloadBar = renderFactBarHTML(curH, avgH);
       }
       let versatilityPoints, versatilityBar = '';
@@ -5870,6 +5887,7 @@ function renderSubmissionLogBody() {
 function gradeTimeLogConfidence(log) {
   const desc = log.desc || '';
   const isSelfReported = /Self-reported \(timer left running/.test(desc);
+  if (log.source === 'discrepancy') return 'D'; // self-reported via Discrepancy Log -- no clock evidence
   if (log.supersededBySelfReport === true) return 'D'; // zeroed stub, real hours live in a linked self-report doc
   if (isSelfReported) return 'D'; // a total with no clock evidence at all
   if (log.recovered === true) {
@@ -9247,15 +9265,17 @@ document.getElementById('wfhRequestBtn')?.addEventListener('click', async () => 
 });
 
 // ═══════════════════════════════════════════════════════
-// V38 (Discrepancy Log, Version A, 2026-11-25): a documented-record workflow
-// that replaces the email-to-HR process for time not captured in OMS.
-// LOG + APPROVAL ONLY. Approving or rejecting writes the decision onto the
-// discrepancy doc and NOTHING else: it never creates or edits a timeLog,
-// hours, leave, attendance or pay data, and never calls the auto-deduction.
-// Own Firestore collection (discrepancies), own page, granular per-doc writes,
-// not part of saveData()'s payload and not loaded by loadData() (read fresh
-// from the server whenever the page opens, so a review never acts on a
-// stale-tab copy). The fixture proves the "writes nothing else" claim.
+// V38 (Discrepancy Log, 2026-11-25) + V40 (Version B, 2026-12-18): a documented-
+// record workflow that replaces the email-to-HR process for time not captured
+// in OMS. Approving a "Missed log" or "Extra time" discrepancy credits the
+// claimed hours as ONE timeLogs doc with the deterministic id
+// discrepancy-{discrepancyId} and source:'discrepancy' (written atomically with
+// the status change; re-approve / stale tab / retry all update that same doc).
+// Reversal deletes it. "Correction" / "Other" never write hours. It NEVER touches
+// leave balances, attendance auto-deduction, pay or leave data. Gates (overlap /
+// 12h day = hard block; window and 6h monthly cap = explicit admin override) are
+// checked against fresh server reads at approval. Own collection + page, granular
+// writes, not part of saveData()'s payload and not loaded by loadData().
 // ═══════════════════════════════════════════════════════
 let discrepancies = [];
 const DISC_TYPES = ['Missed log', 'Extra time', 'Correction', 'Other'];
@@ -9298,19 +9318,187 @@ async function fetchDiscrepancyFresh(id) {
   }
 }
 
-async function raiseDiscrepancy({ date, type, project, hours, description }) {
+// ── V40 (Version B): approved Missed-log / Extra-time discrepancies CREDIT hours ──
+// Types that credit hours; Correction / Other stay notes-only forever.
+const DISC_CREDIT_TYPES = ['Missed log', 'Extra time'];
+const DISC_MAX_DAY_MINS = 12 * 60;      // gate 1: a day may not exceed 12h in total
+const DISC_MONTHLY_CAP_MINS = 6 * 60;   // gate 3: 6h of credited discrepancy time per person per calendar month
+
+// THE deterministic id. Every write/delete of a credited log goes through here,
+// so a re-approve, a stale tab or a retry always targets the SAME doc. It throws
+// on a missing id rather than build "discrepancy-undefined" (the doc(undefined)
+// footgun that produced the 68 duplicates removed on 2026-12-18).
+function discCreditLogId(discrepancyId) {
+  if (typeof discrepancyId !== 'string' || !discrepancyId || discrepancyId === 'undefined' || discrepancyId === 'null') {
+    throw new Error('discCreditLogId: invalid discrepancy id');
+  }
+  return 'discrepancy-' + discrepancyId;
+}
+
+// Free-text hours -> whole minutes, or null if it can't be read with confidence.
+// Accepts "2", "1.5", "2h", "90m", "1h30", "1h 30m", "1:30". Never guesses.
+function discParseHoursToMins(text) {
+  const t = String(text == null ? '' : text).trim().toLowerCase();
+  if (!t) return null;
+  let m, mins = null;
+  if ((m = t.match(/^(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)?$/))) mins = Math.round(parseFloat(m[1]) * 60);
+  else if ((m = t.match(/^(\d+)\s*(?:m|min|mins|minute|minutes)$/))) mins = parseInt(m[1], 10);
+  else if ((m = t.match(/^(\d+)\s*(?:h|hr|hrs|hours?)\s*(\d+)\s*(?:m|min|mins|minutes?)?$/))) mins = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  else if ((m = t.match(/^(\d+):([0-5]\d)$/))) mins = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  return mins != null && Number.isFinite(mins) && mins > 0 ? mins : null;
+}
+
+function discMinsToHHMM(mins) {
+  return String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+}
+
+function discFmtMins(mins) {
+  if (mins % 60 === 0) return (mins / 60) + 'h';
+  return (mins / 60).toFixed(2).replace(/0+$/, '').replace(/\.$/, '') + 'h';
+}
+
+// Next working day strictly after dateStr (skips Sundays, 2nd/4th Saturdays and
+// holidays -- the app's own isClosedDayStr definition).
+function discNextWorkingDay(dateStr, holidaysList) {
+  let d = addDaysToDateStr(dateStr, 1);
+  for (let i = 0; i < 60 && isClosedDayStr(d, holidaysList); i++) d = addDaysToDateStr(d, 1);
+  return d;
+}
+
+// Gate 2. Eligible only if RAISED (local date of raisedAt) on the discrepancy's
+// own date or on the next working day after it. Judged on when it was raised,
+// not when it is approved, so a slow approver never penalises the person.
+function discWithinWindow(d, holidaysList) {
+  if (!d.date || !d.raisedAt) return false;
+  const rd = new Date(d.raisedAt);
+  if (isNaN(rd.getTime())) return false;
+  const raised = toLocalDateStr(rd);
+  if (raised < d.date) return false;
+  return raised <= discNextWorkingDay(d.date, holidaysList);
+}
+
+// Pure evaluation of every approval gate. dayLogs = the person's timeLogs for
+// d.date; monthDiscLogs = their source:'discrepancy' logs. This discrepancy's
+// OWN credit log is excluded from both, so re-evaluating after it was credited
+// never counts it against itself.
+// hardBlocks: cannot be credited (data problem / gate 1) -> no override exists.
+// escalations: admin may explicitly override (gates 2 and 3).
+function discEvaluateCredit(d, dayLogs, monthDiscLogs, holidaysList, projectList) {
+  const out = { credits: false, hardBlocks: [], escalations: [], mins: 0, startTime: '', endTime: '', existingMins: 0, project: null, monthMins: 0 };
+  if (!DISC_CREDIT_TYPES.includes(d.type)) return out;
+  out.credits = true;
+  const ownId = discCreditLogId(d.id);
+  const day = (dayLogs || []).filter((l) => l.id !== ownId);
+  out.existingMins = day.reduce((s, l) => s + (l.durationMins || 0), 0);
+
+  const mins = discParseHoursToMins(d.hours);
+  if (mins == null) out.hardBlocks.push('The hours claimed ("' + (d.hours || '') + '") could not be read as a duration.');
+  else if (mins > DISC_MAX_DAY_MINS) out.hardBlocks.push('Claimed ' + discFmtMins(mins) + ' is more than a 12h day.');
+  else out.mins = mins;
+
+  // project: required for credited time (an entry without a project reads as a break everywhere).
+  let proj = null;
+  if (d.projectId) proj = (projectList || []).find((p) => p.id === d.projectId) || null;
+  else if (d.project && d.project !== 'N/A') {
+    const hit = (projectList || []).filter((p) => p.name === d.project);
+    if (hit.length === 1) proj = hit[0];
+  }
+  if (!proj) out.hardBlocks.push('No single project could be identified for this discrepancy.');
+  out.project = proj;
+
+  if (!d.startTime || !/^\d{2}:\d{2}$/.test(d.startTime)) out.hardBlocks.push('No start time recorded, so overlap with logged time cannot be checked.');
+  else if (out.mins) {
+    const s = hhmm(d.startTime), e = s + out.mins;
+    if (e > 24 * 60) out.hardBlocks.push('The time would run past midnight.');
+    else {
+      out.startTime = d.startTime;
+      out.endTime = discMinsToHHMM(e);
+      const clash = day.filter((l) => l.startTime && l.endTime && /^\d{2}:\d{2}$/.test(l.startTime) && /^\d{2}:\d{2}$/.test(l.endTime) && hhmm(l.startTime) < e && s < hhmm(l.endTime));
+      if (clash.length) out.hardBlocks.push('Overlaps time already logged on ' + d.date + ' (' + clash.map((l) => l.startTime + '–' + l.endTime).join(', ') + ').');
+    }
+  }
+  if (out.mins && out.existingMins + out.mins > DISC_MAX_DAY_MINS) {
+    out.hardBlocks.push(d.date + ': ' + discFmtMins(out.existingMins) + ' already logged + ' + discFmtMins(out.mins) + ' would be ' + discFmtMins(out.existingMins + out.mins) + ' — over the 12h day limit.');
+  }
+
+  if (!discWithinWindow(d, holidaysList)) out.escalations.push('Raised outside the window (same day, or the next working day after ' + d.date + ').');
+
+  const month = (d.date || '').slice(0, 7);
+  out.monthMins = (monthDiscLogs || []).filter((l) => l.id !== ownId && l.source === 'discrepancy' && (l.date || '').slice(0, 7) === month).reduce((s, l) => s + (l.durationMins || 0), 0);
+  if (out.mins && out.monthMins + out.mins > DISC_MONTHLY_CAP_MINS) {
+    out.escalations.push('Monthly cap: ' + discFmtMins(out.monthMins) + ' already credited this month + ' + discFmtMins(out.mins) + ' would exceed 6h.');
+  }
+  return out;
+}
+
+// Fresh SERVER reads for the gates (never the 90-day in-memory array).
+async function discFetchDayLogs(userId, date) {
+  try {
+    const snap = await db.collection('timeLogs').where('userId', '==', userId).where('date', '==', date).get({ source: 'server' });
+    const list = [];
+    snap.forEach((x) => list.push({ ...x.data(), id: x.id }));
+    return list;
+  } catch (e) { console.error('Could not read day logs:', e); return undefined; }
+}
+async function discFetchMonthCredits(userId) {
+  try {
+    const snap = await db.collection('timeLogs').where('userId', '==', userId).where('source', '==', 'discrepancy').get({ source: 'server' });
+    const list = [];
+    snap.forEach((x) => list.push({ ...x.data(), id: x.id }));
+    return list;
+  } catch (e) { console.error('Could not read credited logs:', e); return undefined; }
+}
+
+function discBuildCreditLog(d, ev, approverName, overrideReasons) {
+  const log = {
+    id: discCreditLogId(d.id),
+    source: 'discrepancy',
+    discrepancyId: d.id,
+    userId: d.userId,
+    userName: d.userName || '',
+    date: d.date,
+    startTime: ev.startTime,
+    endTime: ev.endTime,
+    durationMins: ev.mins,
+    projectId: ev.project.id,
+    projectName: ev.project.name,
+    phase: d.phase || '',
+    typology: '',
+    activity: '',
+    desc: 'Self-reported (discrepancy): ' + (d.description || ''),
+    productive: true,
+    ts: Date.now(),
+    creditedBy: approverName,
+    creditedAt: new Date().toISOString(),
+  };
+  if (overrideReasons && overrideReasons.length) log.overrideReasons = overrideReasons;
+  return log;
+}
+
+async function raiseDiscrepancy({ date, type, project, projectId, phase, startTime, hours, description }) {
   if (!currentUser) return { ok: false, reason: 'Not signed in.' };
   if (!date) return { ok: false, reason: 'Please choose the date of the discrepancy.' };
   const desc = (description || '').trim();
   if (!desc) return { ok: false, reason: 'Please describe the discrepancy.' };
   if (!DISC_TYPES.includes(type)) return { ok: false, reason: 'Please choose a valid type.' };
+  const projName = (project || '').trim() || 'N/A';
+  if (DISC_CREDIT_TYPES.includes(type)) {
+    const mins = discParseHoursToMins(hours);
+    if (mins == null || mins > DISC_MAX_DAY_MINS) return { ok: false, reason: 'Enter the hours as a duration of up to 12h, e.g. 2, 1.5, 90m or 1h30.' };
+    if (!/^\d{2}:\d{2}$/.test(startTime || '')) return { ok: false, reason: 'Enter the time the work started.' };
+    if (projName === 'N/A') return { ok: false, reason: 'Choose the project this time belongs to.' };
+    if (hhmm(startTime) + mins > 24 * 60) return { ok: false, reason: 'The time would run past midnight — raise it as two entries.' };
+  }
   const doc = {
     id: genId(),
     userId: currentUser.id,
     userName: currentUser.name,
     date,
     type,
-    project: (project || '').trim() || 'N/A',
+    project: projName,
+    projectId: projectId || '',
+    phase: phase || '',
+    startTime: startTime || '',
     hours: (hours || '').trim(),
     description: desc,
     status: 'pending',
@@ -9324,8 +9512,33 @@ async function raiseDiscrepancy({ date, type, project, hours, description }) {
   return { ok: result.ok, doc };
 }
 
+// ONE atomic commit: the discrepancy doc's new state AND the credited log's
+// fate (set / delete) land together or not at all, so status and hours can
+// never disagree. The log is always addressed by discCreditLogId(), so it is
+// update-in-place / idempotent delete -- never a second doc.
+async function discCommit(discDoc, creditLog, deleteCredit) {
+  try {
+    const batch = db.batch();
+    batch.set(db.collection('discrepancies').doc(discDoc.id), discDoc, { merge: true });
+    const logRef = db.collection('timeLogs').doc(discCreditLogId(discDoc.id));
+    if (creditLog) batch.set(logRef, creditLog, { merge: true });
+    else if (deleteCredit) batch.delete(logRef);
+    await batch.commit();
+    return { ok: true };
+  } catch (e) {
+    console.error('❌ Discrepancy commit failed:', e);
+    return { ok: false, reason: 'Could not save — check your connection and try again.' };
+  }
+}
+
+function discSyncMemory(id, fresh, patch) {
+  const mem = discrepancies.find((x) => x.id === id);
+  if (mem) Object.assign(mem, fresh, patch);
+}
+
 // Requester withdraws their OWN pending discrepancy. Status -> 'cancelled', doc
-// kept for audit. Frees nothing: a discrepancy holds no slot or balance.
+// kept for audit. Also clears any credit with that id (none can exist for a
+// pending item; this closes the stale-tab race where an approval lands first).
 async function cancelDiscrepancy(id) {
   if (!currentUser) return { ok: false, reason: 'Not signed in.' };
   const fresh = await fetchDiscrepancyFresh(id);
@@ -9333,29 +9546,64 @@ async function cancelDiscrepancy(id) {
   if (!fresh) return { ok: false, reason: 'Discrepancy not found.' };
   if (fresh.userId !== currentUser.id) return { ok: false, reason: 'You can only cancel your own discrepancy.' };
   if (fresh.status !== 'pending') return { ok: false, reason: 'Only a pending discrepancy can be cancelled.' };
-  const patch = { status: 'cancelled', reviewedBy: null, reviewedAt: null };
-  const result = await saveDiscrepancyDoc({ ...fresh, ...patch });
-  if (result.ok) {
-    const mem = discrepancies.find((d) => d.id === id);
-    if (mem) Object.assign(mem, fresh, patch);
-  }
+  const patch = { status: 'cancelled', reviewedBy: null, reviewedAt: null, creditStatus: 'none' };
+  const result = await discCommit({ ...fresh, ...patch }, null, true);
+  if (result.ok) discSyncMemory(id, fresh, patch);
   return result;
 }
 
-// HR/admin decision. Records status + who/when/note on the discrepancy doc ONLY.
-async function reviewDiscrepancy(id, decision, note) {
+// HR/admin decision on a PENDING discrepancy.
+// approved + Missed log/Extra time: gates are evaluated against fresh server data;
+//   hard block -> {blocked:true} (nothing written; admin may approve withoutHours);
+//   escalation -> {needsOverride:true} (nothing written until opts.override).
+// approved + Correction/Other: decision only, no hours.
+async function reviewDiscrepancy(id, decision, note, opts) {
+  opts = opts || {};
   if (!currentUser?.isAdmin) return { ok: false, reason: 'Only HR/admin can review discrepancies.' };
   if (decision !== 'approved' && decision !== 'rejected') return { ok: false, reason: 'Invalid decision.' };
   const fresh = await fetchDiscrepancyFresh(id);
   if (fresh === undefined) return { ok: false, reason: 'Could not reach the server — try again.' };
   if (!fresh) return { ok: false, reason: 'Discrepancy not found.' };
   if (fresh.status !== 'pending') return { ok: false, reason: 'This discrepancy is no longer pending.' };
-  const patch = { status: decision, reviewedBy: currentUser.name, reviewedAt: new Date().toISOString(), reviewNote: (note || '').trim() };
-  const result = await saveDiscrepancyDoc({ ...fresh, ...patch });
-  if (result.ok) {
-    const mem = discrepancies.find((d) => d.id === id);
-    if (mem) Object.assign(mem, fresh, patch);
+  const patch = { status: decision, reviewedBy: currentUser.name, reviewedAt: new Date().toISOString(), reviewNote: (note || '').trim(), creditStatus: 'none' };
+  let creditLog = null;
+  if (decision === 'approved') {
+    if (!DISC_CREDIT_TYPES.includes(fresh.type)) patch.creditStatus = 'notes-only';
+    else if (opts.withoutHours) patch.creditStatus = 'not-credited';
+    else {
+      const dayLogs = await discFetchDayLogs(fresh.userId, fresh.date);
+      const monthLogs = await discFetchMonthCredits(fresh.userId);
+      if (dayLogs === undefined || monthLogs === undefined) return { ok: false, reason: 'Could not read the time logs to check this — try again.' };
+      const ev = discEvaluateCredit(fresh, dayLogs, monthLogs, holidays, projectsData);
+      if (ev.hardBlocks.length) return { ok: false, blocked: true, reasons: ev.hardBlocks, reason: 'Cannot add hours: ' + ev.hardBlocks.join(' ') };
+      if (ev.escalations.length && !opts.override) return { ok: false, needsOverride: true, reasons: ev.escalations, reason: 'Needs an explicit override: ' + ev.escalations.join(' ') };
+      const overrides = ev.escalations.slice();
+      creditLog = discBuildCreditLog(fresh, ev, currentUser.name, overrides);
+      patch.creditStatus = 'credited';
+      patch.creditLogId = creditLog.id;
+      patch.creditedMins = ev.mins;
+      if (overrides.length) patch.overrideReasons = overrides;
+    }
   }
+  // A rejection also deletes the credit id: if a stale tab approved between our
+  // read and this commit, the last atomic commit still leaves status and hours consistent.
+  const result = await discCommit({ ...fresh, ...patch }, creditLog, decision === 'rejected');
+  if (result.ok) discSyncMemory(id, fresh, patch);
+  return result;
+}
+
+// Admin reverses an APPROVED discrepancy: status -> 'rejected' and the credited
+// log is deleted in the same atomic commit. No orphaned phantom hours.
+async function reverseDiscrepancy(id, note) {
+  if (!currentUser?.isAdmin) return { ok: false, reason: 'Only HR/admin can reverse a discrepancy.' };
+  const fresh = await fetchDiscrepancyFresh(id);
+  if (fresh === undefined) return { ok: false, reason: 'Could not reach the server — try again.' };
+  if (!fresh) return { ok: false, reason: 'Discrepancy not found.' };
+  if (fresh.status !== 'approved') return { ok: false, reason: 'Only an approved discrepancy can be reversed.' };
+  if (fresh.creditStatus !== 'credited') return { ok: false, reason: 'Only an approved discrepancy that added hours can be reversed.' };
+  const patch = { status: 'rejected', reviewedBy: currentUser.name, reviewedAt: new Date().toISOString(), reviewNote: ('Reversed: ' + (note || '').trim()).trim(), creditStatus: 'reversed', reversedFrom: 'approved' };
+  const result = await discCommit({ ...fresh, ...patch }, null, true);
+  if (result.ok) discSyncMemory(id, fresh, patch);
   return result;
 }
 
@@ -9364,19 +9612,49 @@ function discEsc(t) {
   return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-function discCard(d, { showReview, showCancel }) {
+function discCard(d, { showReview, showCancel, showReverse }) {
   const badgeClass = d.status === 'approved' ? 'badge-approved' : (d.status === 'rejected' || d.status === 'cancelled') ? 'badge-rejected' : 'badge-pending';
   let actions = '';
+  let info = '';
   if (showReview && d.status === 'pending') {
+    if (DISC_CREDIT_TYPES.includes(d.type)) info = `<div class="disc-info" id="discInfo-${discEsc(d.id)}" style="font-size:12px;margin-top:6px;padding:6px 8px;background:#F7F4EF;border-radius:6px;color:#5C4F42;">Checking the hours already logged for that day…</div>`;
     actions = `<div style="display:flex;gap:8px;margin-top:8px;"><button class="btn btn-success btn-sm disc-approve" data-id="${discEsc(d.id)}">✓ Approve</button><button class="btn btn-danger btn-sm disc-reject" data-id="${discEsc(d.id)}">✗ Reject</button></div>`;
   } else if (showCancel && d.status === 'pending' && currentUser && d.userId === currentUser.id) {
     actions = `<div style="margin-top:8px;"><button class="btn btn-danger btn-sm disc-cancel" data-id="${discEsc(d.id)}">Cancel request</button></div>`;
+  } else if (showReverse && d.status === 'approved' && d.creditStatus === 'credited') {
+    actions = `<div style="margin-top:8px;"><button class="btn btn-danger btn-sm disc-reverse" data-id="${discEsc(d.id)}">↩ Reverse &amp; remove hours</button></div>`;
   }
-  const hours = d.hours ? ` · ${discEsc(d.hours)}` : '';
+  const hours = (d.startTime ? ` · from ${discEsc(d.startTime)}` : '') + (d.hours ? ` · ${discEsc(d.hours)}` : '');
+  const credit = d.status === 'approved'
+    ? (d.creditStatus === 'credited'
+      ? `<div style="font-size:11px;color:#2E4A1E;margin-top:4px;">⏱ ${discEsc(discFmtMins(d.creditedMins || 0))} credited to the time log (self-reported)${d.overrideReasons && d.overrideReasons.length ? ' — admin override' : ''}</div>`
+      : d.creditStatus === 'not-credited'
+        ? `<div style="font-size:11px;color:#8B6914;margin-top:4px;">Approved as a record only — no hours were added.</div>`
+        : '')
+    : '';
   const review = (d.status === 'approved' || d.status === 'rejected')
     ? `<div style="font-size:11px;color:#8A7E74;margin-top:4px;">${discEsc(d.status)} by ${discEsc(d.reviewedBy || '')}${d.reviewNote ? ' — ' + discEsc(d.reviewNote) : ''}</div>`
     : '';
-  return `<div class="approval-card"><div style="display:flex;justify-content:space-between;align-items:start;"><div><div style="font-weight:700;">📝 ${discEsc(d.type)} · ${discEsc(d.userName)}</div><div style="font-size:11px;color:#8A7E74;">${discEsc(d.date)} · ${discEsc(d.project)}${hours}</div><div style="font-size:12px;color:#5C4F42;margin-top:4px;white-space:pre-wrap;">${discEsc(d.description)}</div>${review}</div><span class="badge ${badgeClass}">${discEsc(d.status)}</span></div>${actions}</div>`;
+  return `<div class="approval-card"><div style="display:flex;justify-content:space-between;align-items:start;"><div><div style="font-weight:700;">📝 ${discEsc(d.type)} · ${discEsc(d.userName)}</div><div style="font-size:11px;color:#8A7E74;">${discEsc(d.date)} · ${discEsc(d.project)}${d.phase ? ' · ' + discEsc(d.phase) : ''}${hours}</div><div style="font-size:12px;color:#5C4F42;margin-top:4px;white-space:pre-wrap;">${discEsc(d.description)}</div>${info}${review}${credit}</div><span class="badge ${badgeClass}">${discEsc(d.status)}</span></div>${actions}</div>`;
+}
+
+// Informed approval: shows the approver what is ALREADY logged for that person
+// and date, and the result of every gate, before they click. Uses the very same
+// discEvaluateCredit() the approval itself runs.
+async function discFillApprovalInfo(d) {
+  const el = document.getElementById('discInfo-' + d.id);
+  if (!el) return;
+  const dayLogs = await discFetchDayLogs(d.userId, d.date);
+  const monthLogs = await discFetchMonthCredits(d.userId);
+  if (dayLogs === undefined || monthLogs === undefined) { el.textContent = 'Could not read the logged hours just now — approval will re-check.'; return; }
+  const ev = discEvaluateCredit(d, dayLogs, monthLogs, holidays, projectsData);
+  const prod = dayLogs.filter((l) => l.productive !== false && l.projectId).reduce((s, l) => s + (l.durationMins || 0), 0);
+  const adds = ev.mins ? ' — this adds ' + discFmtMins(ev.mins) + ' → ' + discFmtMins(ev.existingMins + ev.mins) : ' — the claimed hours could not be read';
+  let html = `<div><b>${discEsc(d.date)}:</b> ${discEsc(discFmtMins(ev.existingMins))} already logged${ev.existingMins ? ' (' + discEsc(discFmtMins(prod)) + ' on projects)' : ''}${discEsc(adds)}</div>`;
+  ev.hardBlocks.forEach((r) => { html += `<div style="color:#8B2E24;">⛔ ${discEsc(r)}</div>`; });
+  ev.escalations.forEach((r) => { html += `<div style="color:#8B6914;">⚠ ${discEsc(r)} Approving will ask you to override.</div>`; });
+  if (!ev.hardBlocks.length && !ev.escalations.length) html += `<div style="color:#2E4A1E;">✓ All checks pass — approving credits ${discEsc(discFmtMins(ev.mins))} as self-reported time.</div>`;
+  el.innerHTML = html;
 }
 
 async function discHandleCancel(id) {
@@ -9393,8 +9671,23 @@ async function discHandleReview(id, decision) {
     if (n === null) return;
     note = n;
   }
-  const r = await reviewDiscrepancy(id, decision, note);
+  let r = await reviewDiscrepancy(id, decision, note);
+  if (r.blocked) {
+    if (!confirm('Hours cannot be added:\n\n• ' + r.reasons.join('\n• ') + '\n\nApprove the decision WITHOUT adding any hours? (Cancel leaves it pending — you can also reject it.)')) return;
+    r = await reviewDiscrepancy(id, decision, note, { withoutHours: true });
+  } else if (r.needsOverride) {
+    if (!confirm('This is outside the normal rules:\n\n• ' + r.reasons.join('\n• ') + '\n\nOverride and add the hours to the time log?')) return;
+    r = await reviewDiscrepancy(id, decision, note, { override: true });
+  }
   if (!r.ok) alert(r.reason || 'Could not save the decision.');
+  renderDiscrepancies({ skipRefresh: true });
+}
+
+async function discHandleReverse(id) {
+  const n = prompt('Reverse this approval and remove its hours from the time log. Reason:', '');
+  if (n === null) return;
+  const r = await reverseDiscrepancy(id, n);
+  if (!r.ok) alert(r.reason || 'Could not reverse.');
   renderDiscrepancies({ skipRefresh: true });
 }
 
@@ -9402,8 +9695,10 @@ function discFillProjects() {
   const sel = document.getElementById('discProjectInput');
   if (!sel) return;
   const keep = sel.value;
-  sel.innerHTML = '<option value="N/A">N/A</option>' + projectsData.map((p) => `<option value="${discEsc(p.name)}">${discEsc(p.name)}</option>`).join('');
+  sel.innerHTML = '<option value="N/A">N/A</option>' + projectsData.map((p) => `<option value="${discEsc(p.name)}" data-pid="${discEsc(p.id)}">${discEsc(p.name)}</option>`).join('');
   if (keep) sel.value = keep;
+  const ph = document.getElementById('discPhaseInput');
+  if (ph) { const k = ph.value; ph.innerHTML = '<option value="">Phase (optional)</option>' + PHASES.map((p) => `<option value="${discEsc(p)}">${discEsc(p)}</option>`).join(''); if (k) ph.value = k; }
 }
 
 function discUpdateRaiseBtn() {
@@ -9422,7 +9717,7 @@ async function renderDiscrepancies(opts) {
   const mine = discrepancies.filter((d) => currentUser && d.userId === currentUser.id).slice().sort((a, b) => (b.raisedAt || '').localeCompare(a.raisedAt || ''));
   const myEl = document.getElementById('discMyList');
   myEl.innerHTML = mine.length
-    ? mine.map((d) => discCard(d, { showReview: false, showCancel: true })).join('')
+    ? mine.map((d) => discCard(d, { showReview: false, showCancel: true, showReverse: false })).join('')
     : `<div style="color:#B0A89E;font-size:13px;padding:16px;text-align:center;">No discrepancies raised yet.</div>`;
   myEl.querySelectorAll('.disc-cancel').forEach((btn) => { btn.onclick = () => discHandleCancel(btn.dataset.id); });
 
@@ -9430,16 +9725,18 @@ async function renderDiscrepancies(opts) {
     const pending = discrepancies.filter((d) => d.status === 'pending').slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     const pendEl = document.getElementById('discPendingList');
     pendEl.innerHTML = pending.length
-      ? pending.map((d) => discCard(d, { showReview: true, showCancel: false })).join('')
+      ? pending.map((d) => discCard(d, { showReview: true, showCancel: false, showReverse: false })).join('')
       : `<div style="color:#B0A89E;font-size:13px;padding:16px;text-align:center;">No pending discrepancies.</div>`;
     pendEl.querySelectorAll('.disc-approve').forEach((btn) => { btn.onclick = () => discHandleReview(btn.dataset.id, 'approved'); });
     pendEl.querySelectorAll('.disc-reject').forEach((btn) => { btn.onclick = () => discHandleReview(btn.dataset.id, 'rejected'); });
+    pending.filter((d) => DISC_CREDIT_TYPES.includes(d.type)).forEach((d) => { discFillApprovalInfo(d); });
 
     const resolved = discrepancies.filter((d) => d.status === 'approved' || d.status === 'rejected').slice().sort((a, b) => (b.reviewedAt || '').localeCompare(a.reviewedAt || ''));
     const resEl = document.getElementById('discResolvedList');
     resEl.innerHTML = resolved.length
-      ? resolved.map((d) => discCard(d, { showReview: false, showCancel: false })).join('')
+      ? resolved.map((d) => discCard(d, { showReview: false, showCancel: false, showReverse: true })).join('')
       : `<div style="color:#B0A89E;font-size:13px;padding:16px;text-align:center;">Nothing resolved yet.</div>`;
+    resEl.querySelectorAll('.disc-reverse').forEach((btn) => { btn.onclick = () => discHandleReverse(btn.dataset.id); });
   }
 }
 
@@ -9448,19 +9745,25 @@ document.getElementById('discDateInput')?.addEventListener('change', discUpdateR
 document.getElementById('discDescInput')?.addEventListener('input', discUpdateRaiseBtn);
 
 document.getElementById('discRaiseBtn')?.addEventListener('click', async () => {
+  const projSel = document.getElementById('discProjectInput');
   const result = await raiseDiscrepancy({
     date: document.getElementById('discDateInput').value,
     type: document.getElementById('discTypeInput').value,
-    project: document.getElementById('discProjectInput').value,
+    project: projSel.value,
+    projectId: projSel.selectedOptions[0]?.dataset.pid || '',
+    phase: document.getElementById('discPhaseInput').value,
+    startTime: document.getElementById('discStartInput').value,
     hours: document.getElementById('discHoursInput').value,
     description: document.getElementById('discDescInput').value,
   });
   if (!result.ok) { alert(result.reason || 'Could not raise the discrepancy.'); return; }
   document.getElementById('discDateInput').value = '';
+  document.getElementById('discStartInput').value = '';
   document.getElementById('discHoursInput').value = '';
   document.getElementById('discDescInput').value = '';
   document.getElementById('discTypeInput').value = 'Missed log';
   document.getElementById('discProjectInput').value = 'N/A';
+  document.getElementById('discPhaseInput').value = '';
   renderDiscrepancies({ skipRefresh: true });
 });
 
@@ -9617,7 +9920,7 @@ function renderProjectsBudget(){
       : '';
 
     const card=document.createElement('div'); card.className=`project-card ${status}`;
-    card.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;flex-wrap:wrap;gap:8px;"><div><div style="font-weight:800;font-size:16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${proj.name}${atRiskChip}</div><div style="font-size:12px;color:#8A7E74;">🏢 ${proj.client} · ${fmtD(proj.startDate)} → ${fmtD(proj.endDate)}</div></div><div style="text-align:right;"><div style="font-size:18px;font-weight:800;color:${status==='over'?'#C0554A':status==='near'?'#C4874A':'#6E8F52'};">${pct}% used</div><div style="font-size:12px;color:#8A7E74;">${hrsToHM(loggedH)} of ${totalBudget}h budget</div></div></div><div style="background:#E0D8CE;border-radius:4px;height:8px;margin-bottom:16px;"><div style="height:8px;border-radius:4px;background:${status==='over'?'#C0554A':status==='near'?'#C4874A':'#6E8F52'};width:${Math.min(100,pct)}%;transition:width 0.4s;"></div></div><div id="phases-${proj.id}"></div><div style="display:flex;gap:8px;margin-top:12px;"><button class="btn btn-ghost btn-sm" data-log="${proj.id}">⏱️ Log Time</button>${currentUser.isAdmin?`<button class="btn btn-ghost btn-sm" data-edit="${proj.id}">✏️ Edit</button>`:''}</div>`;
+    card.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;flex-wrap:wrap;gap:8px;"><div><div style="font-weight:800;font-size:16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${proj.name}${atRiskChip}</div><div style="font-size:12px;color:#8A7E74;">🏢 ${proj.client} · ${fmtD(proj.startDate)} → ${fmtD(proj.endDate)}</div></div><div style="text-align:right;"><div style="font-size:18px;font-weight:800;color:${status==='over'?'#C0554A':status==='near'?'#C4874A':'#6E8F52'};">${pct}% used</div><div style="font-size:12px;color:#8A7E74;">${hrsToHM(loggedH)} of ${totalBudget}h budget${selfReportedNote(projectSelfReportedMinsAllTime(proj.id))}</div></div></div><div style="background:#E0D8CE;border-radius:4px;height:8px;margin-bottom:16px;"><div style="height:8px;border-radius:4px;background:${status==='over'?'#C0554A':status==='near'?'#C4874A':'#6E8F52'};width:${Math.min(100,pct)}%;transition:width 0.4s;"></div></div><div id="phases-${proj.id}"></div><div style="display:flex;gap:8px;margin-top:12px;"><button class="btn btn-ghost btn-sm" data-log="${proj.id}">⏱️ Log Time</button>${currentUser.isAdmin?`<button class="btn btn-ghost btn-sm" data-edit="${proj.id}">✏️ Edit</button>`:''}</div>`;
     const phasesDiv=card.querySelector(`#phases-${proj.id}`);
     PHASES.forEach(ph=>{
       const budget=proj.phases[ph]||0; if(!budget) return;
@@ -9639,7 +9942,7 @@ function renderProjectsBudget(){
           ? `<span class="badge badge-pending">🔵 Ready</span>${(currentUser.isAdmin||isReadyOwner)?`<a href="#" class="phase-undo-link" data-proj="${proj.id}" data-phase="${ph}" data-action="clear-ready">✕ clear</a>`:''}${currentUser.isAdmin?`<button class="btn btn-ghost btn-sm phase-confirm-btn" data-proj="${proj.id}" data-phase="${ph}">✓ Confirm Done</button>`:''}`
           : `<button class="btn btn-ghost btn-sm phase-ready-btn" data-proj="${proj.id}" data-phase="${ph}">Mark Ready</button>`;
       const row=document.createElement('div'); row.className='phase-row';
-      row.innerHTML=`<span class="phase-name">${ph}</span><span class="phase-status-cell">${statusHtml}</span><div class="phase-bar-wrap"><div class="phase-bar-fill ${st}" style="width:${pp}%;"></div></div><span class="phase-nums">${minsToHM(loggedMins)} / <strong>${budget}h</strong> <span style="color:${st==='over'?'#C0554A':st==='near'?'#C4874A':'#6E8F52'}">(${pp}%)</span></span>`;
+      row.innerHTML=`<span class="phase-name">${ph}</span><span class="phase-status-cell">${statusHtml}</span><div class="phase-bar-wrap"><div class="phase-bar-fill ${st}" style="width:${pp}%;"></div></div><span class="phase-nums">${minsToHM(loggedMins)}${selfReportedNote(phaseSelfReportedMinsAllTime(proj.id,ph))} / <strong>${budget}h</strong> <span style="color:${st==='over'?'#C0554A':st==='near'?'#C4874A':'#6E8F52'}">(${pp}%)</span></span>`;
       phasesDiv.appendChild(row);
 
       // V28: flag work logged AFTER this phase was marked done. Never
@@ -10150,16 +10453,19 @@ function buildTrDetail(logs){
     // Does not touch stored data, only how these cells render.
     const isBreak = l.productive === false || l.projectName === 'Lunch Break' || !l.projectId;
     const projCell = isBreak ? 'Lunch Break' : (l.productive?'📁 '+l.projectName:'🔸 '+l.activity);
+    const selfTag = l.source === 'discrepancy' ? ' <span style="background:#FBF0DC;color:#8B6914;padding:1px 6px;border-radius:8px;font-size:9px;font-weight:700;letter-spacing:0.3px;">SELF-REPORTED</span>' : '';
     const phaseCell = isBreak ? 'Non-Productive' : (l.phase||'-');
     const typologyCell = isBreak ? 'Non-Productive' : (l.typology||'-');
     const descCell = isBreak ? '' : l.desc;
-    html+=`<tr${rowStyle}><td style="white-space:nowrap">${fmtD(l.date)}</td><td><b>${u?.name||'?'}</b></td><td style="color:#A96E35;font-weight:600;">${projCell}${liveTag}${cappedTag}</td><td style="font-size:11px;">${phaseCell}</td><td style="font-size:11px;">${typologyCell}</td><td style="font-size:11px;white-space:nowrap;">${clockTime}</td><td>${descCell}</td><td style="text-align:right;font-weight:700;color:#A96E35;white-space:nowrap;">${minsToHM(l.durationMins)}</td></tr>`;
+    html+=`<tr${rowStyle}><td style="white-space:nowrap">${fmtD(l.date)}</td><td><b>${u?.name||'?'}</b></td><td style="color:#A96E35;font-weight:600;">${projCell}${liveTag}${cappedTag}${selfTag}</td><td style="font-size:11px;">${phaseCell}</td><td style="font-size:11px;">${typologyCell}</td><td style="font-size:11px;white-space:nowrap;">${clockTime}</td><td>${descCell}</td><td style="text-align:right;font-weight:700;color:#A96E35;white-space:nowrap;">${minsToHM(l.durationMins)}</td></tr>`;
   });
   // Grand total includes in-progress (running) entries same as finalized ones —
   // the heartbeat already persisted that time, so dropping it here would make it
   // look like the running session's minutes were never saved.
   const tot=logs.reduce((s,l)=>s+l.durationMins,0);
   html+=`<tr style="background:#EDE9E3;font-weight:700;"><td colspan="7" style="text-align:right;">Grand Total:</td><td style="text-align:right;color:#A96E35;font-size:15px;">${minsToHM(tot)}</td></tr>`;
+  const selfTot=selfReportedMins(logs);
+  if(selfTot>0) html+=`<tr style="background:#FBF0DC;"><td colspan="7" style="text-align:right;font-size:11px;">of which self-reported (approved Discrepancy Log):</td><td style="text-align:right;font-size:11px;font-weight:700;color:#8B6914;">${minsToHM(selfTot)}</td></tr>`;
   document.getElementById('trDetailTbl').innerHTML=html+'</tbody></table>';
 }
 function exportPDF(){

@@ -71,7 +71,7 @@ const critEnd = fullScript.indexOf('];', critIdx) + 2;
 const shCriteriaSrc = fullScript.slice(critIdx, critEnd);
 
 const FN_NAMES = [
-  'toLocalDateStr', 'getWindowBounds', 'productiveMinsInWindow', 'computeWorkloadPattern',
+  'selfReportedMins', 'selfReportedNote', 'toLocalDateStr', 'getWindowBounds', 'productiveMinsInWindow', 'computeWorkloadPattern',
   'computePhaseContributions', 'computeEstimationPattern', 'meaningfulProjectCount', 'computeVersatilityStat',
   'quarterEndDate', 'quarterPeriodKey', 'computeLoggingConsistency', 'computeObjectivePanelFacts', 'saveReview',
   'renderFactBarHTML', 'renderFractionDotsHTML',
