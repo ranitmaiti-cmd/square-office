@@ -1637,7 +1637,7 @@ db.enablePersistence({ synchronizeTabs: true }).then(() => {
 // see checkForNewVersion(). Team leaves this tab open all day, so nothing
 // about a new deploy reaches an already-running tab unless something inside
 // it actively checks and acts.
-const APP_VERSION = '2026-11-25.1'; // V38: Discrepancy Log (Version A) -- members raise missed/extra/correction items, HR approves/rejects; records the decision only, never touches timeLogs/leave/pay
+const APP_VERSION = '2026-12-18.1'; // V39: timeLogs size check = one REST aggregate count (not a 5,001-doc read per admin login); warn threshold 5,000 -> 15,000
 
 // V14.3.20: FIX 5 -- the dashboard auto-refresh (every 30s) and its render
 // calls were logging unconditionally, flooding the console and burying every
@@ -6480,31 +6480,58 @@ async function saveDailyFirebaseBackup() {
 // banner if it's grown abnormally large again.
 //
 // V14.3.16: db.collection(...).count() threw "count is not a function" on
-// preview -- the count() aggregation API isn't reachable this way on the
-// firebase-firestore-compat.js@10.7.1 build this app loads. Rather than
-// guess at another compat call shape, use a bounded existence check
-// instead: .limit(THRESHOLD + 1).get() reads at most THRESHOLD + 1 docs
-// (5,001 at the real threshold), never the whole collection. If it comes
-// back full, we know for certain there are MORE than THRESHOLD docs without
-// ever needing an exact total -- that's all this guardrail needs to decide
-// whether to warn.
-// ═══════════════════════════════════════════════════════════════
-const TIMELOGS_WARN_THRESHOLD = 5000;
+// preview -- the count() aggregation API isn't reachable that way on the
+// firebase-firestore-compat.js@10.7.1 build this app loads -- so the check
+// fell back to a bounded read, .limit(THRESHOLD + 1).get(), which cost up to
+// 5,001 document reads on EVERY admin login just to decide whether to warn.
+//
+// V39 (2026-12-18): replaced with Firestore's REST runAggregationQuery
+// endpoint, which the compat SDK doesn't wrap but the project's public config
+// can call directly. It returns an exact COUNT for the whole collection and is
+// billed as a small fixed number of reads (about 1 per 1,000 index entries),
+// not one per document. The threshold moves from 5,000 to 15,000: the
+// collection grows by roughly 400 docs a month (5,000 reached in Dec 2026), so
+// 15,000 is about two years of normal accumulation away, and still two orders
+// of magnitude below the ~319,000-doc incident this guardrail exists to catch.
+// If the aggregate call fails, the check does nothing (logs only): it never
+// falls back to reading documents, since that is the cost being removed.
+// ═══════════════════════════════════════════════════════════
+const TIMELOGS_WARN_THRESHOLD = 15000;
+
+// Exact number of docs in timeLogs via one aggregation request. Throws on any
+// HTTP or parse problem so the caller can leave the warning state untouched.
+async function countTimeLogsAggregate() {
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/(default)/documents:runAggregationQuery?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      structuredAggregationQuery: {
+        structuredQuery: { from: [{ collectionId: 'timeLogs' }] },
+        aggregations: [{ alias: 'n', count: {} }],
+      },
+    }),
+  });
+  if (!resp.ok) throw new Error('aggregate count failed: HTTP ' + resp.status);
+  const data = await resp.json();
+  const n = Number(data && data[0] && data[0].result && data[0].result.aggregateFields && data[0].result.aggregateFields.n && data[0].result.aggregateFields.n.integerValue);
+  if (!Number.isFinite(n) || n < 0) throw new Error('aggregate count returned no usable number');
+  return n;
+}
 
 async function checkTimeLogsCollectionSize() {
   if (!currentUser?.isAdmin) return;
   try {
-    const snap = await db.collection('timeLogs').limit(TIMELOGS_WARN_THRESHOLD + 1).get();
-    const count = snap.size;
-    console.log(`[timelogs-size-check] bounded read returned ${count} doc(s) (checked up to ${TIMELOGS_WARN_THRESHOLD + 1})`);
+    const count = await countTimeLogsAggregate();
+    console.log(`[timelogs-size-check] aggregate count: ${count} doc(s) (warn above ${TIMELOGS_WARN_THRESHOLD})`);
     if (count > TIMELOGS_WARN_THRESHOLD) {
-      window._timeLogsBloatWarning = { count, atLeastThreshold: true };
+      window._timeLogsBloatWarning = { count, atLeastThreshold: false };
       renderDashboard(); // refresh so the banner shows without waiting for next navigation
     } else {
       window._timeLogsBloatWarning = null;
     }
   } catch (e) {
-    console.error('[timelogs-size-check] bounded size check failed:', e);
+    console.error('[timelogs-size-check] aggregate size check failed:', e);
   }
 }
 
