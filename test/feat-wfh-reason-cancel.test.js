@@ -274,7 +274,7 @@ const TOMORROW = '2026-09-25';
   console.log('\n=== 5. Isolation: pay / leave / attendance / WFH-policy code untouched (pinned hashes) ===');
   {
     const PINS = {
-      runAttendanceAutoDeduction: '94d98ae58a6423e8',
+      runAttendanceAutoDeduction: '0afdd7029d2a757d',
       leaveBankStatus: '315d9aa70b61c63e',
       saveLeaveRequest: 'a247cf0906837b36',
       saveUser: '350bf8a456eba738',

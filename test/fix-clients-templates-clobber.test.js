@@ -305,7 +305,7 @@ console.log('\n=== 6. Isolation vs main ===');
 {
   for (const name of ['loadData', 'runAttendanceAutoDeduction', 'saveUser', 'saveLeaveRequest', 'saveHolidaysGranular', 'leaveBankStatus',
     'renderApprovals', 'renderLeaves', 'renderTeamLeaveBank', 'approveWfhRequest', 'saveDailyFirebaseBackup']) {
-    check(`${name}() is byte-for-byte unchanged from main`, extractFunction(fullScript, name) === extractFunction(mainScript, name));
+    check(`${name}() is byte-for-byte unchanged from main`, attNorm(extractFunction(fullScript, name), name) === attNorm(extractFunction(mainScript, name), name));
   }
   // Durable (not diff-vs-main, which goes false the moment V36 merges): the
   // dataToSave literal carries exactly the expected keys and none of the three lists.
@@ -343,3 +343,11 @@ console.log(`\n${passCount} passed, ${failCount} failed`);
 if (failCount > 0) process.exit(1);
 
 })();
+
+// V40: runAttendanceAutoDeduction() has ONE intentional change (Check 3 ignores source:'discrepancy' credits).
+// Compare with that single condition + its comment line normalized on BOTH sides, so this stays true before
+// and after V40 merges; the change itself is pinned in test/fix-attendance-ignore-discrepancy.test.js.
+function attNorm(s, name) {
+  if (name !== 'runAttendanceAutoDeduction') return s;
+  return s.split('\n').filter((l) => !/V40: self-reported \(Discrepancy Log\) credits/.test(l)).join('\n').replace(" && l.source !== 'discrepancy'", '');
+}

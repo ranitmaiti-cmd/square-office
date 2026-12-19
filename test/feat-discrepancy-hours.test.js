@@ -441,7 +441,8 @@ const approve = (sb, id, opts) => run(sb, `reviewDiscrepancy(${J(id)}, 'approved
   console.log('\n=== 12. Isolation (pinned hashes): leave / attendance / pay code is byte-for-byte unchanged ===');
   {
     const UNCHANGED = {
-      runAttendanceAutoDeduction: '94d98ae58a6423e8', leaveBankStatus: '315d9aa70b61c63e', saveLeaveRequest: 'a247cf0906837b36', saveUser: '350bf8a456eba738',
+      // runAttendanceAutoDeduction: INTENTIONAL V40 change (Check 3 ignores source:'discrepancy'); see fix-attendance-ignore-discrepancy.test.js.
+      runAttendanceAutoDeduction: '0afdd7029d2a757d', leaveBankStatus: '315d9aa70b61c63e', saveLeaveRequest: 'a247cf0906837b36', saveUser: '350bf8a456eba738',
       loadData: 'c6d2d9b007e1bcf3', renderApprovals: '93c19c8dc923005f', renderLeaves: '790b107ca86b7e6c', renderTeamLeaveBank: 'ad6068dfd80dd23f',
       saveTimeLog: 'ba7c5aa53a2cacab', upsertTimeLog: '102da40ec007d818', saveLog: '463b27f61aa2dd8c', saveData: 'f73f8f42dead231c',
       approveWfhRequest: '44df6c6f41a82c38', rejectWfhRequest: '7f05f828308654fb', cancelWfhRequest: 'a60a8ca0e4664672', saveWfhDoc: '7279e927735af728', requestWfh: '08d40a1709483ae4',

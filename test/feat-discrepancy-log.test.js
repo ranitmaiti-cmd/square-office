@@ -311,7 +311,7 @@ const pendingDoc = (o) => ({ id: 'q1', userId: 'a1', userName: 'Alice', date: '2
   console.log('\n=== 9. Isolation: pay / leave / attendance / timelog code untouched (pinned hashes) ===');
   {
     const PINS = {
-      runAttendanceAutoDeduction: '94d98ae58a6423e8',
+      runAttendanceAutoDeduction: '0afdd7029d2a757d',
       leaveBankStatus: '315d9aa70b61c63e',
       saveLeaveRequest: 'a247cf0906837b36',
       saveUser: '350bf8a456eba738',

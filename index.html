@@ -1639,7 +1639,7 @@ db.enablePersistence({ synchronizeTabs: true }).then(() => {
 // see checkForNewVersion(). Team leaves this tab open all day, so nothing
 // about a new deploy reaches an already-running tab unless something inside
 // it actively checks and acts.
-const APP_VERSION = '2026-12-18.2'; // V40: Discrepancy Log Version B -- approved Missed-log/Extra-time discrepancies credit hours (deterministic id, gated), labeled self-reported in reports
+const APP_VERSION = '2026-12-19.1'; // V40 (+attendance presence check ignores discrepancy credits): Discrepancy Log Version B -- approved Missed-log/Extra-time discrepancies credit hours (deterministic id, gated), labeled self-reported in reports
 
 // V14.3.20: FIX 5 -- the dashboard auto-refresh (every 30s) and its render
 // calls were logging unconditionally, flooding the console and burying every
@@ -6332,7 +6332,8 @@ async function runAttendanceAutoDeduction() {
       // a false "absent" wrongly docks real leave. NOTE: this is exactly
       // the case V30 above stops trusting blindly -- it's still the
       // trigger, but now only a FLAG, not an automatic deduction.
-      const hasAnyActivity = timeLogs.some(l => l.userId === user.id && l.date === ds);
+      // V40: self-reported (Discrepancy Log) credits are productive hours, NOT presence -- they must never clear an absence flag.
+      const hasAnyActivity = timeLogs.some(l => l.userId === user.id && l.date === ds && l.source !== 'discrepancy');
       if (hasAnyActivity) continue;
 
       // → Flag as a possible absence: ML first, fallback to CL if ML

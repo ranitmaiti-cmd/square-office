@@ -129,7 +129,7 @@ const run = (sb, expr) => vm.runInContext(expr, sb);
   console.log('\n=== 7. Isolation (pinned hashes): pay / leave / attendance / time-log write + report code untouched ===');
   {
     const PINS = {
-      runAttendanceAutoDeduction: '94d98ae58a6423e8', leaveBankStatus: '315d9aa70b61c63e', saveLeaveRequest: 'a247cf0906837b36',
+      runAttendanceAutoDeduction: '0afdd7029d2a757d', leaveBankStatus: '315d9aa70b61c63e', saveLeaveRequest: 'a247cf0906837b36',
       saveUser: '350bf8a456eba738', loadData: 'c6d2d9b007e1bcf3', renderApprovals: '93c19c8dc923005f', renderLeaves: '790b107ca86b7e6c',
       renderTeamLeaveBank: 'ad6068dfd80dd23f', saveTimeLog: 'ba7c5aa53a2cacab', upsertTimeLog: '102da40ec007d818', saveLog: '463b27f61aa2dd8c',
       saveData: 'f73f8f42dead231c', approveWfhRequest: '44df6c6f41a82c38', rejectWfhRequest: '7f05f828308654fb', cancelWfhRequest: 'a60a8ca0e4664672',
