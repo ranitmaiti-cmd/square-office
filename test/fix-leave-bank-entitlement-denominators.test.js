@@ -154,7 +154,7 @@ console.log('\n=== isolation vs main ===');
 // whole-file diff, so it stays meaningful no matter what unrelated work
 // lands elsewhere in the file later.
 for (const name of ['runAttendanceAutoDeduction', 'saveUser', 'saveLeaveRequest', 'leaveBankStatus', 'renderApprovals']) {
-  check(`${name}() is byte-for-byte unchanged from main`, extractFunction(fullScript, name) === extractFunction(mainScript, name));
+  check(`${name}() is byte-for-byte unchanged from main`, attNorm(extractFunction(fullScript, name), name) === attNorm(extractFunction(mainScript, name), name));
 }
 
 const flat = (s) => s
@@ -171,3 +171,11 @@ check('inline <script> still parses', (() => { try { new Function(fullScript); r
 
 console.log(`\n${passCount} passed, ${failCount} failed`);
 if (failCount > 0) process.exit(1);
+
+// V40: runAttendanceAutoDeduction() has ONE intentional change (Check 3 ignores source:'discrepancy' credits).
+// Compare with that single condition + its comment line normalized on BOTH sides, so this stays true before
+// and after V40 merges; the change itself is pinned in test/fix-attendance-ignore-discrepancy.test.js.
+function attNorm(s, name) {
+  if (name !== 'runAttendanceAutoDeduction') return s;
+  return s.split('\n').filter((l) => !/V40: self-reported \(Discrepancy Log\) credits/.test(l)).join('\n').replace(" && l.source !== 'discrepancy'", '');
+}

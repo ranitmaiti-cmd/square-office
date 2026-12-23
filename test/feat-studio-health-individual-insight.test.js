@@ -60,7 +60,7 @@ const shConstantsSrc = [
 ].map(name => extractConstLine(fullScript, name)).join('\n');
 
 const FN_NAMES = [
-  'toLocalDateStr', 'getWindowBounds', 'productiveMinsInWindow', 'approvedLeaveDaysInWindow', 'computeWorkloadPattern',
+  'selfReportedMins', 'selfReportedNote', 'toLocalDateStr', 'getWindowBounds', 'productiveMinsInWindow', 'approvedLeaveDaysInWindow', 'computeWorkloadPattern',
   'computePhaseContributions', 'computeEstimationPattern', 'computeMarginRiskRanking', 'meaningfulContributorsFor',
   'meaningfulProjectCount', 'computeVersatilityStat', 'isClosedDayStr', 'addDaysToDateStr', 'leaveNearHolidayInstances',
   'buildLeaveHeatmapDays', 'computeWorkloadTrend', 'renderWorkloadTrendSVG', 'renderLeaveHeatmapSVG',

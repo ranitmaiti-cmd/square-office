@@ -44,7 +44,7 @@ const renderSrc = extractFunction(fullScript, 'renderStudioHealth');
 // THE CENTRAL SAFETY CLAIM: zero writes, anywhere in Layer A.
 // ═══════════════════════════════════════════════════════════════════
 console.log('=== Source-text check: Layer A never writes ===');
-const allThreeSrc = sumSrc + '\n' + biasSrc + '\n' + renderSrc;
+const allThreeSrc = extractFunction(fullScript, 'selfReportedMins') + '\n' + extractFunction(fullScript, 'selfReportedNote') + '\n' + sumSrc + '\n' + biasSrc + '\n' + renderSrc;
 let passCount = 0, failCount = 0;
 function check(label, cond) {
   if (cond) { console.log(`  PASS: ${label}`); passCount++; }
@@ -86,6 +86,7 @@ function buildRenderSandbox({ projects, logs, isAdmin = true, fetchShouldFail = 
     },
   };
   vm.createContext(sandbox);
+  vm.runInContext(extractFunction(fullScript, 'selfReportedMins') + '\n' + extractFunction(fullScript, 'selfReportedNote'), sandbox);
   vm.runInContext(sumSrc, sandbox);
   vm.runInContext(biasSrc, sandbox);
   vm.runInContext(renderSrc, sandbox);

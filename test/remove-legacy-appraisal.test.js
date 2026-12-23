@@ -200,7 +200,7 @@ console.log('\n=== Employee Review still renders using that shared CSS vocabular
   const quarterConsts = ['SH_REVIEW_WINDOW_DAYS', 'SH_REVIEW_PRIOR_WINDOWS', 'SH_CONSISTENCY_CV_THRESHOLD', 'SH_WORKLOAD_SPIKE_RATIO', 'SH_WORKLOAD_DROP_RATIO', 'SH_VERSATILITY_MIN_PCT', 'SH_EST_MIN_CONTRIBUTION_PCT', 'SH_EST_RECENT_COUNT', 'SH_EST_MIN_HISTORICAL_COUNT']
     .map(n => extractConstLine(fullScript, n)).join('\n');
 
-  const fnNames = ['toLocalDateStr', 'getWindowBounds', 'productiveMinsInWindow', 'computeWorkloadPattern', 'computePhaseContributions', 'computeEstimationPattern', 'meaningfulProjectCount', 'computeVersatilityStat', 'quarterEndDate', 'quarterPeriodKey', 'computeLoggingConsistency', 'computeObjectivePanelFacts', 'renderFactBarHTML', 'renderFractionDotsHTML', 'getQuarter'];
+  const fnNames = ['selfReportedMins', 'selfReportedNote', 'toLocalDateStr', 'getWindowBounds', 'productiveMinsInWindow', 'computeWorkloadPattern', 'computePhaseContributions', 'computeEstimationPattern', 'meaningfulProjectCount', 'computeVersatilityStat', 'quarterEndDate', 'quarterPeriodKey', 'computeLoggingConsistency', 'computeObjectivePanelFacts', 'renderFactBarHTML', 'renderFractionDotsHTML', 'getQuarter'];
   const fnSrc = {};
   fnNames.forEach(n => { fnSrc[n] = extractFunction(fullScript, n); });
   const bodySrc = extractFunction(fullScript, 'renderEmployeeReviewBody');

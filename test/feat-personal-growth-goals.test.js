@@ -288,7 +288,7 @@ function makeMockDb(seedByUser) {
   check('renderDashboard() is byte-for-byte unchanged', extractFunction(fullScript, 'renderDashboard') === extractFunction(mainFullScript, 'renderDashboard'));
   check('renderPlanner() is byte-for-byte unchanged', extractFunction(fullScript, 'renderPlanner') === extractFunction(mainFullScript, 'renderPlanner'));
   check('saveTimeLog() is byte-for-byte unchanged', extractFunction(fullScript, 'saveTimeLog') === extractFunction(mainFullScript, 'saveTimeLog'));
-  check('runAttendanceAutoDeduction() is byte-for-byte unchanged', extractFunction(fullScript, 'runAttendanceAutoDeduction') === extractFunction(mainFullScript, 'runAttendanceAutoDeduction'));
+  check('runAttendanceAutoDeduction() is byte-for-byte unchanged', attNorm(extractFunction(fullScript, 'runAttendanceAutoDeduction'), 'runAttendanceAutoDeduction') === attNorm(extractFunction(mainFullScript, 'runAttendanceAutoDeduction'), 'runAttendanceAutoDeduction'));
   check('createSubmission()/toggleSubmissionDone() (Submission Tracker) are byte-for-byte unchanged', extractFunction(fullScript, 'createSubmission') === extractFunction(mainFullScript, 'createSubmission') && extractFunction(fullScript, 'toggleSubmissionDone') === extractFunction(mainFullScript, 'toggleSubmissionDone'));
 
   // ─────────────────────────────────────────────────────────────
@@ -395,3 +395,11 @@ function makeMockDb(seedByUser) {
   console.log(`\n${passCount} passed, ${failCount} failed`);
   if (failCount > 0) process.exit(1);
 })();
+
+// V40: runAttendanceAutoDeduction() has ONE intentional change (Check 3 ignores source:'discrepancy' credits).
+// Compare with that single condition + its comment line normalized on BOTH sides, so this stays true before
+// and after V40 merges; the change itself is pinned in test/fix-attendance-ignore-discrepancy.test.js.
+function attNorm(s, name) {
+  if (name !== 'runAttendanceAutoDeduction') return s;
+  return s.split('\n').filter((l) => !/V40: self-reported \(Discrepancy Log\) credits/.test(l)).join('\n').replace(" && l.source !== 'discrepancy'", '');
+}
