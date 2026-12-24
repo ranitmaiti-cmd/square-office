@@ -36,7 +36,7 @@ function extractFunction(source, name) {
   return source.slice(st, i + 1);
 }
 
-const FUNCS = ['discCreditLogId', 'discParseHoursToMins', 'discMinsToHHMM', 'discFmtMins', 'discNextWorkingDay', 'discWithinWindow', 'discEvaluateCredit', 'discFetchDayLogs', 'discFetchMonthCredits', 'discBuildCreditLog', 'discCommit', 'discSyncMemory', 'reverseDiscrepancy', 'discFillApprovalInfo', 'discHandleReverse', 'saveDiscrepancyDoc', 'refreshDiscrepanciesFromServer', 'fetchDiscrepancyFresh', 'raiseDiscrepancy', 'cancelDiscrepancy',
+const FUNCS = ['discTypeHelpHtml', 'discUpdateTypeHelp', 'discGuardDecision', 'discCreditLogId', 'discParseHoursToMins', 'discMinsToHHMM', 'discFmtMins', 'discNextWorkingDay', 'discWithinWindow', 'discEvaluateCredit', 'discFetchDayLogs', 'discFetchMonthCredits', 'discBuildCreditLog', 'discCommit', 'discSyncMemory', 'reverseDiscrepancy', 'discFillApprovalInfo', 'discHandleReverse', 'saveDiscrepancyDoc', 'refreshDiscrepanciesFromServer', 'fetchDiscrepancyFresh', 'raiseDiscrepancy', 'cancelDiscrepancy',
   'reviewDiscrepancy', 'discEsc', 'discCard', 'discHandleCancel', 'discHandleReview', 'discFillProjects', 'discUpdateRaiseBtn', 'renderDiscrepancies'];
 
 // Mock Firestore: `server` holds the discrepancies collection; EVERY write is

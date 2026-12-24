@@ -776,17 +776,22 @@ textarea.form-control{min-height:70px;resize:vertical;}
           <div style="font-size:11px;font-weight:700;color:#5C4F42;margin-bottom:6px;">Raise a discrepancy</div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
             <input type="date" class="form-control" id="discDateInput" style="max-width:170px;">
-            <select class="form-control" id="discTypeInput" style="max-width:170px;">
-              <option value="Missed log">Missed log</option>
-              <option value="Extra time">Extra time</option>
-              <option value="Correction">Correction</option>
-              <option value="Other">Other</option>
+            <select class="form-control" id="discTypeInput" style="max-width:330px;">
+              <optgroup label="➕ ADDS hours to your time log (once approved)">
+                <option value="Missed log">Missed log — I worked but nothing was logged</option>
+                <option value="Extra time">Extra time — it was logged, but I worked longer</option>
+              </optgroup>
+              <optgroup label="📝 NOTE ONLY — no hours are added">
+                <option value="Correction">Correction — a note about a wrong entry</option>
+                <option value="Other">Other — any other note</option>
+              </optgroup>
             </select>
             <select class="form-control" id="discProjectInput" style="max-width:240px;"><option value="N/A">N/A</option></select>
             <select class="form-control" id="discPhaseInput" style="max-width:200px;"><option value="">Phase (optional)</option></select>
             <input type="time" class="form-control" id="discStartInput" title="Time the work started" style="max-width:120px;">
-            <input type="text" class="form-control" id="discHoursInput" maxlength="40" placeholder="Hours, e.g. 2 or 1h30" style="max-width:150px;">
+            <input type="text" class="form-control" id="discHoursInput" maxlength="40" placeholder="Hours (Missed log / Extra time only)" title="Counts only for Missed log and Extra time. Note-only types never add hours." style="max-width:230px;">
           </div>
+          <div id="discTypeHelp" style="font-size:12px;margin:0 0 8px;padding:6px 8px;border-radius:6px;background:#FFFFFF;border:1px solid #E0D8CE;color:#5C4F42;"></div>
           <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;">
             <textarea class="form-control" id="discDescInput" maxlength="1000" rows="2" placeholder="Description (required)" style="flex:1;min-width:240px;"></textarea>
             <button type="button" class="btn btn-primary btn-sm" id="discRaiseBtn" disabled>Raise</button>
@@ -1639,7 +1644,7 @@ db.enablePersistence({ synchronizeTabs: true }).then(() => {
 // see checkForNewVersion(). Team leaves this tab open all day, so nothing
 // about a new deploy reaches an already-running tab unless something inside
 // it actively checks and acts.
-const APP_VERSION = '2026-12-19.1'; // V40 (+attendance presence check ignores discrepancy credits): Discrepancy Log Version B -- approved Missed-log/Extra-time discrepancies credit hours (deterministic id, gated), labeled self-reported in reports
+const APP_VERSION = '2026-12-24.1'; // V40 (+attendance presence check ignores discrepancy credits): Discrepancy Log Version B -- approved Missed-log/Extra-time discrepancies credit hours (deterministic id, gated), labeled self-reported in reports
 
 // V14.3.20: FIX 5 -- the dashboard auto-refresh (every 30s) and its render
 // calls were logging unconditionally, flooding the console and burying every
@@ -6936,7 +6941,7 @@ function renderDashboard(){
   const avgHoursPerPerson=activeUsers>0?(totalHours/activeUsers).toFixed(1):0;
 
   document.getElementById('dashAnalytics').innerHTML=`
-    <div class="stat-card"><div class="stat-num">${totalHours.toFixed(1)}h</div><div class="stat-lbl">Total Hours (${monthLabel})</div></div>
+    <div class="stat-card"><div class="stat-num">${totalHours.toFixed(1)}h</div><div class="stat-lbl">Total Hours (${monthLabel})</div>${selfReportedNote(selfReportedMins(monthLogs))}</div>
     <div class="stat-card g"><div class="stat-num">${utilization}%</div><div class="stat-lbl">Productive Utilization</div></div>
     <div class="stat-card o"><div class="stat-num">${activeProjects}</div><div class="stat-lbl">Active Projects</div></div>
     <div class="stat-card ${overBudgetCount>0?'r':'p'}"><div class="stat-num">${overBudgetCount}</div><div class="stat-lbl">Phases Over Budget</div></div>
@@ -8002,7 +8007,8 @@ async function renderHrInfo() {
   // 1. My Attendance -- own timeLogs ONLY, this month so far.
   const todayStr = fmt(new Date());
   const firstOfMonth = todayStr.slice(0, 7) + '-01';
-  const myLogsThisMonth = timeLogs.filter(l => l.userId === currentUser.id && l.date >= firstOfMonth);
+  // V41: a day counts as present only if it has at least one real (non-discrepancy) log -- credits are hours, not presence.
+  const myLogsThisMonth = timeLogs.filter(l => l.userId === currentUser.id && l.date >= firstOfMonth && l.source !== 'discrepancy');
   const daysPresent = countDistinctDates(myLogsThisMonth);
   document.getElementById('hrInfoAttendance').innerHTML =
     `<div style="font-size:24px;font-weight:700;color:#3D332A;">${daysPresent}</div>
@@ -8156,7 +8162,7 @@ function buildQuickAskAnswer(categoryId, todayStr, policies) {
     case 'apply': return hrInfoPolicyText(policies, 'leaveApplicationProcess');
     case 'attendance': {
       const firstOfMonth = `${todayStr.slice(0, 7)}-01`;
-      const myLogsThisMonth = timeLogs.filter((l) => l.userId === currentUser.id && l.date >= firstOfMonth);
+      const myLogsThisMonth = timeLogs.filter((l) => l.userId === currentUser.id && l.date >= firstOfMonth && l.source !== 'discrepancy');
       const daysPresent = countDistinctDates(myLogsThisMonth);
       return `You've been present ${daysPresent} day${daysPresent === 1 ? '' : 's'} this month (as of ${fmtD(todayStr)}).`;
     }
@@ -8617,14 +8623,14 @@ function renderTimeLog(){
   if(typeFilter) logs=logs.filter(l=>(typeFilter==='productive'?l.productive:!l.productive));
   logs=logs.slice().sort((a,b)=>new Date(b.date)-new Date(a.date)||b.ts-a.ts);
   const total=logs.reduce((s,l)=>s+l.durationMins,0);
-  document.getElementById('tlTotal').innerHTML=`${minsToHM(total)} total<span>${logs.length} entr${logs.length===1?'y':'ies'} · current filter</span>`;
+  document.getElementById('tlTotal').innerHTML=`${minsToHM(total)} total<span>${logs.length} entr${logs.length===1?'y':'ies'} · current filter${selfReportedMins(logs)>0?` · of which ${minsToHM(selfReportedMins(logs))} self-reported`:''}</span>`;
   const el=document.getElementById('timeLogList');
   if(!logs.length){ el.innerHTML='<p style="color:#8A7E74;padding:20px;text-align:center;">No logs for selected period. <button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'tlMonth\').value=\'-1\';renderTimeLog();">Show All Months</button></p>'; return; }
   el.innerHTML='';
   logs.forEach(log=>{
     const user=users.find(u=>u.id===log.userId);
     const el2=document.createElement('div'); el2.className='log-card';
-    const projBadge=log.productive?`<strong>📁 ${log.projectName}</strong> · ${log.phase} · <span class="prod-tag">Productive</span>`:`<span class="nonprod-tag">Non-Productive</span> ${log.activity}`;
+    const projBadge=log.productive?`<strong>📁 ${log.projectName}</strong> · ${log.phase} · <span class="prod-tag">Productive</span>${log.source==='discrepancy'?' <span style="background:#FBF0DC;color:#8B6914;padding:1px 6px;border-radius:8px;font-size:10px;font-weight:700;">SELF-REPORTED (discrepancy)</span>':''}`:`<span class="nonprod-tag">Non-Productive</span> ${log.activity}`;
     el2.innerHTML=`<div class="log-body"><div class="log-time">⏱ ${minsToHM(log.durationMins)}</div><div class="log-meta">${projBadge}${currentUser.isAdmin?` · 👤 <strong>${user?.name||'?'}</strong>`:''}</div>${log.typology?`<div style="font-size:11px;color:#8A7E74;margin-bottom:3px;">🏷️ ${log.typology}</div>`:''}<div class="log-desc">${log.desc}</div>${log.startTime&&log.endTime?`<div style="font-size:11px;color:#8A7E74;margin-top:3px;display:flex;align-items:center;gap:4px;">🕐 <strong>${log.startTime}</strong> → <strong>${log.endTime}</strong></div>`:'<div style="font-size:10px;color:#D0C4B8;margin-top:2px;font-style:italic;">No clock time recorded</div>'}</div><div class="log-right"><div class="log-date">${fmtD(log.date)}</div></div>`;
     el.appendChild(el2);
   });
@@ -9613,6 +9619,36 @@ function discEsc(t) {
   return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// V41: type guidance (display only -- nothing here decides what credits; that is DISC_CREDIT_TYPES).
+// Credit types always show BOTH definitions with the selected one in bold, so Missed log vs
+// Extra time is distinguishable at the moment of choosing (including right after the guard switches the type).
+function discTypeHelpHtml(type) {
+  if (DISC_CREDIT_TYPES.includes(type)) {
+    const missed = 'Missed log = nothing was logged for that stretch of work.';
+    const extra = 'Extra time = you did log it, but the real working time was longer.';
+    return `<div style="color:#2E4A1E;">✓ <b>When approved, this ADDS the hours you enter to your time log</b> (shown as self-reported). Needs the project, start time and hours; raise it the same day or the next working day; max 6h a month.</div>`
+      + `<div style="margin-top:3px;">${type === 'Missed log' ? '<b>' + missed + '</b>' : missed} ${type === 'Extra time' ? '<b>' + extra + '</b>' : extra}</div>`;
+  }
+  return `<div style="color:#8B6914;">ℹ <b>Note only — no hours will be added to your time log</b>, even if you type hours. If you want time added, choose <b>Missed log</b> or <b>Extra time</b> instead.</div>`;
+}
+
+function discUpdateTypeHelp() {
+  const sel = document.getElementById('discTypeInput');
+  const box = document.getElementById('discTypeHelp');
+  if (sel && box) box.innerHTML = discTypeHelpHtml(sel.value);
+}
+
+// Submit guard. Returns 'proceed' | 'switch' | 'abort'. A note-only type with an hours value is the
+// "I meant to add time" mistake; deductions / plain notes remain valid, so the second prompt lets them through.
+function discGuardDecision(type, hours, confirmFn) {
+  if (DISC_CREDIT_TYPES.includes(type) || !String(hours == null ? '' : hours).trim()) return 'proceed';
+  const first = '"' + type + '" is note-only, so the hours you entered (' + String(hours).trim() + ') will NOT be added to your time log.\n\n'
+    + 'If you are asking to ADD time, press OK: the type switches to "Missed log" and nothing is saved yet, so you can add the project and start time (use "Extra time" if it was logged but you worked longer).\n\n'
+    + 'If this is only a note or a deduction, press Cancel.';
+  if (confirmFn(first)) return 'switch';
+  return confirmFn('Submit as a note-only record? No hours will be added.') ? 'proceed' : 'abort';
+}
+
 function discCard(d, { showReview, showCancel, showReverse }) {
   const badgeClass = d.status === 'approved' ? 'badge-approved' : (d.status === 'rejected' || d.status === 'cancelled') ? 'badge-rejected' : 'badge-pending';
   let actions = '';
@@ -9631,7 +9667,7 @@ function discCard(d, { showReview, showCancel, showReverse }) {
       ? `<div style="font-size:11px;color:#2E4A1E;margin-top:4px;">⏱ ${discEsc(discFmtMins(d.creditedMins || 0))} credited to the time log (self-reported)${d.overrideReasons && d.overrideReasons.length ? ' — admin override' : ''}</div>`
       : d.creditStatus === 'not-credited'
         ? `<div style="font-size:11px;color:#8B6914;margin-top:4px;">Approved as a record only — no hours were added.</div>`
-        : '')
+        : `<div style="font-size:11px;color:#8B6914;margin-top:4px;">Record only — no hours were added to your time log.</div>`)
     : '';
   const review = (d.status === 'approved' || d.status === 'rejected')
     ? `<div style="font-size:11px;color:#8A7E74;margin-top:4px;">${discEsc(d.status)} by ${discEsc(d.reviewedBy || '')}${d.reviewNote ? ' — ' + discEsc(d.reviewNote) : ''}</div>`
@@ -9712,6 +9748,7 @@ async function renderDiscrepancies(opts) {
   if (!(opts && opts.skipRefresh)) await refreshDiscrepanciesFromServer();
   discFillProjects();
   discUpdateRaiseBtn();
+  discUpdateTypeHelp();
   const adminEl = document.getElementById('discAdminSection');
   adminEl.style.display = currentUser?.isAdmin ? 'block' : 'none';
 
@@ -9745,7 +9782,13 @@ document.getElementById('discDateInput')?.addEventListener('input', discUpdateRa
 document.getElementById('discDateInput')?.addEventListener('change', discUpdateRaiseBtn);
 document.getElementById('discDescInput')?.addEventListener('input', discUpdateRaiseBtn);
 
+document.getElementById('discTypeInput')?.addEventListener('change', discUpdateTypeHelp);
+
 document.getElementById('discRaiseBtn')?.addEventListener('click', async () => {
+  const typeSel = document.getElementById('discTypeInput');
+  const decision = discGuardDecision(typeSel.value, document.getElementById('discHoursInput').value, (m) => confirm(m));
+  if (decision === 'abort') return;
+  if (decision === 'switch') { typeSel.value = 'Missed log'; discUpdateTypeHelp(); typeSel.focus(); return; }
   const projSel = document.getElementById('discProjectInput');
   const result = await raiseDiscrepancy({
     date: document.getElementById('discDateInput').value,
@@ -9765,6 +9808,7 @@ document.getElementById('discRaiseBtn')?.addEventListener('click', async () => {
   document.getElementById('discTypeInput').value = 'Missed log';
   document.getElementById('discProjectInput').value = 'N/A';
   document.getElementById('discPhaseInput').value = '';
+  discUpdateTypeHelp();
   renderDiscrepancies({ skipRefresh: true });
 });
 
