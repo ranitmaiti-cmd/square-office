@@ -42,7 +42,7 @@ function extractFunction(source, name) {
 const hash = (n) => crypto.createHash('sha256').update(extractFunction(fullScript, n)).digest('hex').slice(0, 16);
 
 const PURE = ['hhmm', 'toLocalDateStr', 'addDaysToDateStr', 'isClosedDayStr'];
-const FUNCS = ['discCreditLogId', 'discParseHoursToMins', 'discMinsToHHMM', 'discFmtMins', 'discNextWorkingDay', 'discWithinWindow', 'discEvaluateCredit',
+const FUNCS = ['discTypeHelpHtml', 'discUpdateTypeHelp', 'discGuardDecision', 'discCreditLogId', 'discParseHoursToMins', 'discMinsToHHMM', 'discFmtMins', 'discNextWorkingDay', 'discWithinWindow', 'discEvaluateCredit',
   'discFetchDayLogs', 'discFetchMonthCredits', 'discBuildCreditLog', 'discCommit', 'discSyncMemory', 'saveDiscrepancyDoc', 'fetchDiscrepancyFresh',
   'raiseDiscrepancy', 'cancelDiscrepancy', 'reviewDiscrepancy', 'reverseDiscrepancy', 'discEsc', 'discCard', 'discFillApprovalInfo', 'refreshDiscrepanciesFromServer', 'discFillProjects', 'discUpdateRaiseBtn', 'renderDiscrepancies'];
 
@@ -446,7 +446,7 @@ const approve = (sb, id, opts) => run(sb, `reviewDiscrepancy(${J(id)}, 'approved
       loadData: 'c6d2d9b007e1bcf3', renderApprovals: '93c19c8dc923005f', renderLeaves: '790b107ca86b7e6c', renderTeamLeaveBank: 'ad6068dfd80dd23f',
       saveTimeLog: 'ba7c5aa53a2cacab', upsertTimeLog: '102da40ec007d818', saveLog: '463b27f61aa2dd8c', saveData: 'f73f8f42dead231c',
       approveWfhRequest: '44df6c6f41a82c38', rejectWfhRequest: '7f05f828308654fb', cancelWfhRequest: 'a60a8ca0e4664672', saveWfhDoc: '7279e927735af728', requestWfh: '08d40a1709483ae4',
-      renderDashboard: '6173f69dedb35653', renderIndividualInsight: '2da9c2b42b9243a4', renderEmployeeReview: 'c4b41735ae171800', computeProjectStats: '3361c55e5281e52b', computeWorkloadPattern: '07a870caba8a1990', loadAllTimeBudgetLogs: '7b634db9e19b9c28', dedupeSessionLogs: '0d6be086e0616b7e', runTimeReport: 'c63dff5849ff3c58',
+      renderDashboard: '5d751e5818ecf948' /* V41 intentional */, renderIndividualInsight: '2da9c2b42b9243a4', renderEmployeeReview: 'c4b41735ae171800', computeProjectStats: '3361c55e5281e52b', computeWorkloadPattern: '07a870caba8a1990', loadAllTimeBudgetLogs: '7b634db9e19b9c28', dedupeSessionLogs: '0d6be086e0616b7e', runTimeReport: 'c63dff5849ff3c58',
     };
     for (const [n, h] of Object.entries(UNCHANGED)) check(`${n}() unchanged (pinned)`, hash(n) === h);
     // Deliberately changed by V40 (labels only) -- pinned at their NEW hashes so any further drift is caught.

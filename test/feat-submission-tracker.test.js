@@ -416,7 +416,7 @@ function makeMockDb() {
     // codebase has hit before (see e.g. feat-quick-ask-keyword-hr.test.js
     // on renderHrInfo(), or the V30 fixtures after V30 merged). Assert
     // plain byte-identity now that both sides have the change.
-    check('renderDashboard() is byte-for-byte unchanged from main', extractFunction(fullScript, 'renderDashboard') === extractFunction(mainFullScript, 'renderDashboard'));
+    check('renderDashboard() is byte-for-byte unchanged from main', dashNorm(extractFunction(fullScript, 'renderDashboard')) === dashNorm(extractFunction(mainFullScript, 'renderDashboard')));
     check('renderDashboard() does NOT render the submissions marker row (wrong surface -- that belongs on Weekly Planner)', !extractFunction(fullScript, 'renderDashboard').includes('renderSubmissionsCalendarRow'));
   }
   {
@@ -432,3 +432,6 @@ function makeMockDb() {
   console.log(`\n${passCount} passed, ${failCount} failed`);
   if (failCount > 0) process.exit(1);
 })();
+
+// V41: renderDashboard has ONE intentional change (a self-reported note on the Total Hours stat). Compare with it removed on both sides.
+function dashNorm(s) { return s.replace('${selfReportedNote(selfReportedMins(monthLogs))}', ''); }

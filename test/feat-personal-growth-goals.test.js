@@ -285,7 +285,7 @@ function makeMockDb(seedByUser) {
   const flatEnt = (s) => s.replace('const medEnt=user.medEntitlement??12,casEnt=user.casEntitlement??5,mU=medEnt-user.medLeft,cU=casEnt-user.casLeft;', 'const mU=12-user.medLeft,cU=5-user.casLeft;').split('${medEnt}').join('12').split('${casEnt}').join('5').split('medEnt').join('12').split('casEnt').join('5');
   check('renderLeaves() is byte-for-byte unchanged (modulo V34 entitlement denominators)', flatEnt(extractFunction(fullScript, 'renderLeaves')) === flatEnt(extractFunction(mainFullScript, 'renderLeaves')));
   check('renderApprovals() is byte-for-byte unchanged', extractFunction(fullScript, 'renderApprovals') === extractFunction(mainFullScript, 'renderApprovals'));
-  check('renderDashboard() is byte-for-byte unchanged', extractFunction(fullScript, 'renderDashboard') === extractFunction(mainFullScript, 'renderDashboard'));
+  check('renderDashboard() is byte-for-byte unchanged', dashNorm(extractFunction(fullScript, 'renderDashboard')) === dashNorm(extractFunction(mainFullScript, 'renderDashboard')));
   check('renderPlanner() is byte-for-byte unchanged', extractFunction(fullScript, 'renderPlanner') === extractFunction(mainFullScript, 'renderPlanner'));
   check('saveTimeLog() is byte-for-byte unchanged', extractFunction(fullScript, 'saveTimeLog') === extractFunction(mainFullScript, 'saveTimeLog'));
   check('runAttendanceAutoDeduction() is byte-for-byte unchanged', attNorm(extractFunction(fullScript, 'runAttendanceAutoDeduction'), 'runAttendanceAutoDeduction') === attNorm(extractFunction(mainFullScript, 'runAttendanceAutoDeduction'), 'runAttendanceAutoDeduction'));
@@ -403,3 +403,6 @@ function attNorm(s, name) {
   if (name !== 'runAttendanceAutoDeduction') return s;
   return s.split('\n').filter((l) => !/V40: self-reported \(Discrepancy Log\) credits/.test(l)).join('\n').replace(" && l.source !== 'discrepancy'", '');
 }
+
+// V41: renderDashboard has ONE intentional change (a self-reported note on the Total Hours stat). Compare with it removed on both sides.
+function dashNorm(s) { return s.replace('${selfReportedNote(selfReportedMins(monthLogs))}', ''); }
